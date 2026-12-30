@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import sampleFilings from './data/filings.json'
 import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
 import type { Story } from './logic/types'
@@ -44,44 +44,58 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [revealedIssueId])
 
+  const pendingLoadRef = useRef<{ outer: number; inner: number | null } | null>(null)
+
+  function clearPendingLoad() {
+    const pending = pendingLoadRef.current
+    if (!pending) return
+    window.cancelAnimationFrame(pending.outer)
+    if (pending.inner !== null) window.cancelAnimationFrame(pending.inner)
+    pendingLoadRef.current = null
+  }
+
   useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash !== '#/analysis' && isCustom) {
-        setStory(sampleStory)
-        setRawText(sampleRaw)
-        setError(null)
-        setIsCustom(false)
-        setIssueFilter('all')
-        setIssuePage(0)
-      }
+    return () => {
+      const pending = pendingLoadRef.current
+      if (!pending) return
+      window.cancelAnimationFrame(pending.outer)
+      if (pending.inner !== null) window.cancelAnimationFrame(pending.inner)
+      pendingLoadRef.current = null
     }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
-  }, [isCustom])
+  }, [])
 
   function handleLoad(text: string) {
+    clearPendingLoad()
     const next = buildStoryFromText(text)
     if (next.parseErrors.length > 0) {
       setError(next.parseErrors[0])
+      setAnalyzing(false)
       return
     }
     setError(null)
     setAnalyzing(true)
-    window.setTimeout(() => {
-      setStory(next)
-      setRawText(text)
-      setIsCustom(true)
-      setIssueFilter('all')
-      setIssuePage(0)
-      setAnalyzing(false)
-      if (window.location.hash !== '#/analysis') {
-        window.location.hash = '#/analysis'
-      }
-      window.scrollTo({ top: 0, behavior: 'auto' })
-    }, 450)
+    const job = { outer: 0, inner: null as number | null }
+    pendingLoadRef.current = job
+    job.outer = window.requestAnimationFrame(() => {
+      job.inner = window.requestAnimationFrame(() => {
+        if (pendingLoadRef.current !== job) return
+        pendingLoadRef.current = null
+        setStory(next)
+        setRawText(text)
+        setIsCustom(true)
+        setIssueFilter('all')
+        setIssuePage(0)
+        setAnalyzing(false)
+        if (window.location.hash !== '#/analysis') {
+          window.location.hash = '#/analysis'
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' })
+      })
+    })
   }
 
   function handleReset() {
+    clearPendingLoad()
     setAnalyzing(false)
     setStory(sampleStory)
     setRawText(sampleRaw)
@@ -90,7 +104,7 @@ export default function App() {
     setIssueFilter('all')
     setIssuePage(0)
     if (window.location.hash === '#/analysis') {
-      window.location.hash = ''
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
     window.scrollTo({ top: 0, behavior: 'auto' })
   }

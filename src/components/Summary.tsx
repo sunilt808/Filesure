@@ -36,7 +36,7 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
             FileSure Company Story — Client Brief · {printDate}
           </p>
           <p className="no-print text-xs font-semibold uppercase tracking-widest text-accent">
-            A company&apos;s story · FileSure
+            FileSure Company Story
           </p>
           <h1 className="break-words text-2xl font-semibold leading-tight sm:text-3xl">
             {story.company}
