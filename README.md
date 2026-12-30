@@ -6,7 +6,30 @@ A list of MCA forms does not tell a business owner much. This page turns one mad
 
 **Live page:** https://filesure-hazel.vercel.app/ · **AI chats:** [ai-chats/](./ai-chats/README.md)
 
-![Company story, first screen](docs/screenshot-desktop.png)
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshot-desktop.png" alt="Overview and Summary" width="100%" />
+      <br /><sub><strong>Overview</strong> — Executive summary, capital &amp; loans strip</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshot-desktop-charts.png" alt="Financials charts and table" width="100%" />
+      <br /><sub><strong>Financials</strong> — Corrected vs As-filed charts &amp; YearExplorer</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshot-desktop-issues.png" alt="Data checks and anomaly audit" width="100%" />
+      <br /><sub><strong>Data checks</strong> — Severity filters, As-filed vs Corrected &amp; unplaced rows</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshot-analysis.png" alt="Upload and custom JSON analysis view" width="100%" />
+      <br /><sub><strong>Custom JSON Analysis</strong> — Drag-and-drop / paste into <code>#/analysis</code></sub>
+    </td>
+  </tr>
+</table>
 
 ## The story in this file
 
@@ -34,35 +57,62 @@ Tarangini Packaging grew from ₹18.4 lakh revenue in its first, part year (FY 2
 
 ## What you can do with it
 
-- Read the summary, then follow the year-by-year timeline.
-- Switch the charts between **Corrected** and **As filed**.
-- Load or paste your own JSON. The file is read in your browser and is not uploaded.
-- Download the filings, or print a brief for a client.
+- Read the summary, then switch across **Overview**, **Financials**, **Timeline**, and **Data checks**.
+- Click any chart bar or table row to open **YearExplorer** with that year's figures, events, problems, and original filings.
+- Switch the charts between **Corrected** and **As filed**, and jump straight from warnings to the affected year.
+- Load or paste your own JSON (processed in your browser, never uploaded), download the JSON, or print a complete client brief.
 
-## On a phone
+## Mobile View & Architecture Flow
 
-<img src="docs/screenshot-mobile-360.png" alt="The page at 360px wide" width="300">
-
-## How it works
+<table>
+  <tr>
+    <td width="300" valign="top" align="center">
+      <img src="docs/screenshot-mobile-360.png" alt="The page at 360px wide" width="280" />
+      <br /><sub><strong>360px Mobile</strong> — Zero horizontal overflow, 44px tap targets</sub>
+    </td>
+    <td valign="top">
 
 ```text
-JSON → parse → normalise → match loans → find issues → build story → React
+  Raw JSON (file / paste / sample)
+        │
+        ▼
+  parse.ts ─────────► Size (<1 MB), shape & BOM checks
+        │
+        ▼
+  normalise.ts ─────► Dates, FYs, units (₹ lakh), MCA codes
+        │
+        ▼
+  loans.ts ─────────► Lender + amount pairing & date conflicts
+        │
+        ▼
+  issues.ts ────────► Duplicates, revisions, outliers, gaps
+        │
+        ▼
+  story.ts ─────────► YearRows, summary narrative & counts
+        │
+        ▼
+  React UI (4 Tabs) ─► Overview · Financials (+YearExplorer)
+                       Timeline · Data checks · Print PDF
 ```
 
-| Step | File |
+| Step | Module |
 |---|---|
-| Size and shape checks | `src/logic/parse.ts` |
-| Dates, financial years, units, form codes | `src/logic/normalise.ts` |
-| Loan and repayment matching | `src/logic/loans.ts` |
+| Size & shape checks | `src/logic/parse.ts` |
+| Dates, FYs, units, MCA codes | `src/logic/normalise.ts` |
+| Loan & repayment matching | `src/logic/loans.ts` |
 | Duplicates, revisions, outliers, gaps | `src/logic/issues.ts` |
-| Yearly figures and sentences | `src/logic/story.ts` |
-| Screens | `src/components/` |
+| Yearly figures & narrative | `src/logic/story.ts` |
+| 4-Tab UI & YearExplorer | `src/components/` |
+
+    </td>
+  </tr>
+</table>
 
 **Decisions**
 
-- **No backend.** The task needs none, and financial data stays on the device.
-- **No AI at runtime.** Sentences come from templates, so the same input gives the same story.
-- **Nothing is changed silently.** Every correction is labelled and the source file is never edited.
+- **No backend.** All financial parsing and audit logic stays in the browser.
+- **No AI at runtime.** Deterministic templates guarantee the same input produces the same story.
+- **Nothing is changed silently.** Every unit correction is labelled and the source JSON is preserved.
 
 ## The one judgement call
 
