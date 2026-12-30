@@ -367,16 +367,20 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
                 key={row.fy}
                 onClick={() => onSelectYear?.(row.fy)}
                 className={`border-b border-line last:border-0 transition-colors ${
-                  onSelectYear ? 'cursor-pointer hover:bg-accentSoft/40' : 'hover:bg-paper/60'
+                  onSelectYear ? 'cursor-pointer hover:bg-accentSoft/50' : 'hover:bg-paper/60'
                 } ${
                   selectedFy === row.fy
-                    ? 'bg-accentSoft/60'
+                    ? 'bg-[#cce8e4] shadow-[inset_4px_0_0_0_#0f766e]'
                     : row.status === 'missing'
                       ? 'bg-paper/40'
                       : ''
                 }`}
               >
-                <td className="px-4 py-3 font-medium sm:px-6">
+                <td
+                  className={`px-4 py-3 sm:px-6 ${
+                    selectedFy === row.fy ? 'font-semibold text-[#0f766e]' : 'font-medium'
+                  }`}
+                >
                   {row.fy}
                   {row.correction && (
                     <span className="ml-2 inline-block rounded bg-accentSoft px-2 py-0.5 text-xs font-medium text-accent">
