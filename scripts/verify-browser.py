@@ -98,7 +98,7 @@ def run():
 
         page.locator("#paste-filings").fill(stress_json)
         t0 = time.perf_counter()
-        page.get_by_role("button", name="Show pasted filings").click()
+        page.get_by_role("button", name="Analyze filings").click()
         page.wait_for_function("document.querySelector('h1')?.textContent === 'Realistic 5k Co'")
         t1 = time.perf_counter()
         render_ms = round((t1 - t0) * 1000, 1)

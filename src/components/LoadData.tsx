@@ -183,9 +183,9 @@ export function LoadData({
             clearError()
             onLoad(paste)
           }}
-          className="min-h-[44px] rounded-lg border border-accent bg-white px-4 text-sm font-medium text-accent hover:bg-accentSoft"
+          className="min-h-[44px] rounded-lg bg-accent px-5 text-sm font-medium text-white transition-opacity hover:opacity-90"
         >
-          Show pasted filings
+          Analyze filings
         </button>
       </div>
     </section>

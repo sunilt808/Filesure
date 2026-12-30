@@ -36,12 +36,28 @@ export default function App() {
   const [issuePage, setIssuePage] = useState(0)
   const [chartsReady, setChartsReady] = useState(false)
   const [revealedIssueId, setRevealedIssueId] = useState<string | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
 
   useEffect(() => {
     if (!revealedIssueId) return
     const timer = window.setTimeout(() => setRevealedIssueId(null), 2500)
     return () => window.clearTimeout(timer)
   }, [revealedIssueId])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash !== '#/analysis' && isCustom) {
+        setStory(sampleStory)
+        setRawText(sampleRaw)
+        setError(null)
+        setIsCustom(false)
+        setIssueFilter('all')
+        setIssuePage(0)
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [isCustom])
 
   function handleLoad(text: string) {
     const next = buildStoryFromText(text)
@@ -50,20 +66,33 @@ export default function App() {
       return
     }
     setError(null)
-    setStory(next)
-    setRawText(text)
-    setIsCustom(true)
-    setIssueFilter('all')
-    setIssuePage(0)
+    setAnalyzing(true)
+    window.setTimeout(() => {
+      setStory(next)
+      setRawText(text)
+      setIsCustom(true)
+      setIssueFilter('all')
+      setIssuePage(0)
+      setAnalyzing(false)
+      if (window.location.hash !== '#/analysis') {
+        window.location.hash = '#/analysis'
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' })
+    }, 450)
   }
 
   function handleReset() {
+    setAnalyzing(false)
     setStory(sampleStory)
     setRawText(sampleRaw)
     setError(null)
     setIsCustom(false)
     setIssueFilter('all')
     setIssuePage(0)
+    if (window.location.hash === '#/analysis') {
+      window.location.hash = ''
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }
 
   function handleRevealIssue(issueId: string) {
@@ -121,8 +150,45 @@ export default function App() {
       </nav>
 
       <main className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
-        {story.hasFilings ? (
+        {analyzing ? (
+          <section
+            aria-live="polite"
+            className="flex min-h-[320px] flex-col items-center justify-center rounded-2xl border border-line bg-white p-8 text-center shadow-sm"
+          >
+            <div
+              className="h-10 w-10 animate-spin rounded-full border-4 border-accentSoft border-t-accent"
+              aria-hidden="true"
+            />
+            <h1 className="mt-4 text-xl font-semibold text-ink">Analyzing filings…</h1>
+            <p className="mt-2 max-w-md text-sm text-muted">
+              Normalising units, checking anomalies &amp; loan dates, and building your 1-minute company story.
+            </p>
+          </section>
+        ) : story.hasFilings ? (
           <>
+            {isCustom && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accentSoft px-4 py-3 text-sm">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-accent">Analysis Result</span>
+                  <span className="text-muted">· Opened from your uploaded/selected JSON</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="min-h-[44px] rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-ink hover:bg-paper"
+                  >
+                    ← Back to sample dashboard
+                  </button>
+                  <a
+                    href="#load-data"
+                    className="inline-flex min-h-[44px] items-center rounded-lg bg-accent px-3.5 text-xs font-medium text-white hover:opacity-90"
+                  >
+                    Analyze another file
+                  </a>
+                </div>
+              </div>
+            )}
             <Summary
               story={story}
               isCustom={isCustom}
