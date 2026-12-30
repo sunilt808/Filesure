@@ -153,7 +153,17 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
     if (point.corrected) {
       fill = point.loss ? `url(#${idPrefix}-hatch-loss)` : `url(#${idPrefix}-hatch-accent)`
     }
-    return <Cell key={point.fy} fill={fill} />
+    const isSelected = selectedFy === point.fy
+    const dimmed = Boolean(selectedFy) && !isSelected
+    return (
+      <Cell
+        key={point.fy}
+        fill={fill}
+        fillOpacity={dimmed ? 0.5 : 1}
+        stroke={isSelected ? '#0f172a' : undefined}
+        strokeWidth={isSelected ? 2.5 : 0}
+      />
+    )
   }
 
   return (
@@ -263,7 +273,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
                 <CartesianGrid vertical={false} stroke="#edf1f5" />
                 <XAxis {...xAxisProps} />
                 <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
+                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: 'rgba(15, 107, 102, 0.08)' }} />
                 {gapYears.map((label) => (
                   <ReferenceLine
                     key={label}
@@ -307,7 +317,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
                 <CartesianGrid vertical={false} stroke="#edf1f5" />
                 <XAxis {...xAxisProps} />
                 <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
+                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: 'rgba(15, 107, 102, 0.08)' }} />
                 <ReferenceLine y={0} stroke="#9aa7b6" />
                 {gapYears.map((label) => (
                   <ReferenceLine
