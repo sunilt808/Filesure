@@ -1,5 +1,5 @@
-import { formatInr, formatLakh, formatShortDate } from './format'
-import type { Issue, IssueSeverity, NormalisedFiling, YearRow } from './types'
+import { formatInr, formatLakhExact, formatShortDate } from './format'
+import type { InvalidRecord, Issue, IssueSeverity, NormalisedFiling, YearRow } from './types'
 
 export type IssueFilter = 'all' | IssueSeverity
 export type TimelineFilter = 'all' | 'accounts' | 'governance'
@@ -41,11 +41,11 @@ export function chartSeriesPoints(
       loss: profitForLoss !== null && profitForLoss < 0,
       correctionNote:
         mode === 'corrected' && row.correction
-          ? `Filed as ${formatLakh(row.correction.filedRevenueLakh)} revenue / ${formatLakh(row.correction.filedProfitLakh)} profit in "${row.correction.fromUnit}"`
+          ? `Filed as ${formatLakhExact(row.correction.filedRevenueLakh)} revenue / ${formatLakhExact(row.correction.filedProfitLakh)} profit in "${row.correction.fromUnit}"`
           : null,
       asFiledComparisonNote:
         mode === 'asFiled' && row.correction
-          ? `Corrected value: ${formatLakh(metric === 'revenue' ? row.revenueLakh : row.profitLakh)} (see Corrected view)`
+          ? `As filed: ${formatLakhExact(row.correction.filedRevenueLakh)} (declared unit: ${row.correction.fromUnit}) — Corrected value: ${formatLakhExact(metric === 'revenue' ? row.revenueLakh : row.profitLakh)} (see Corrected view)`
           : null,
     }
   })
@@ -66,6 +66,40 @@ export function filterTimelineYears(years: YearRow[], filter: TimelineFilter): Y
   return years.filter((row) => row.events.some((e) => e.kind !== 'accounts'))
 }
 
+export function computeIssueCounts(issues: Issue[], invalidRecords: unknown[]) {
+  const unplacedCards = invalidRecords.length > 0 ? 1 : 0
+  const high = issues.filter((i) => i.severity === 'high').length + unplacedCards
+  const check = issues.filter((i) => i.severity === 'medium').length
+  const note = issues.filter((i) => i.severity === 'low').length
+  return { all: high + check + note, high, check, note }
+}
+
+export function summarizeInvalidReasons(invalidRecords: InvalidRecord[]): string {
+  const counts = new Map<string, number>()
+  for (const rec of invalidRecords) {
+    for (const reason of rec.reasons) {
+      const normalized = reason.replace(/"[^"]*"/g, '').trim()
+      counts.set(normalized, (counts.get(normalized) ?? 0) + 1)
+    }
+  }
+  const top = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 3)
+    .map(([r]) => r)
+  return top.length > 0 ? `Common reasons: ${top.join(', ')}.` : 'See "All filings as filed" for details.'
+}
+
+export function readDisplayNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string') {
+    const trimmed = value.trim().replace(/,/g, '')
+    if (!trimmed) return null
+    const n = Number(trimmed)
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
 export function computePerShareInr(
   raisedInr: number | null,
   shares: number | null,
@@ -79,7 +113,7 @@ export function computePerShareInr(
   ) {
     return null
   }
-  return Math.round(raisedInr / shares)
+  return Math.round((raisedInr / shares) * 100) / 100
 }
 
 export const CHART_WINDOW = 15
@@ -120,12 +154,22 @@ function formatCroreIfLarge(value: number | null): string {
 export function describeEvent(
   filing: NormalisedFiling,
   conflictFilingUids: Set<string> = new Set(),
+  orphanFilingUids: Set<string> = new Set(),
 ): string {
   const f = filing.fields
-  const amount = typeof f.amount_inr === 'number' ? f.amount_inr : null
-  const raise = typeof f.raised_inr === 'number' ? f.raised_inr : null
-  const capital = typeof f.capital_inr === 'number' ? f.capital_inr : null
-  const doubt = conflictFilingUids.has(filing.uid) ? ' — date in doubt' : ''
+  const amount = readDisplayNumber(f.amount_inr)
+  const raise = readDisplayNumber(f.raised_inr)
+  const capital = readDisplayNumber(f.capital_inr)
+  const sharesNum = readDisplayNumber(f.shares)
+  const shareholdersNum = readDisplayNumber(f.shareholders)
+  const doubt = conflictFilingUids.has(filing.uid)
+    ? ' — date in doubt'
+    : orphanFilingUids.has(filing.uid)
+      ? ' — no matching registration on record'
+      : ''
+  const derivedNote = filing.fyDerived
+    ? ' (FY estimated from filing date — verify period)'
+    : ''
 
   switch (filing.kind) {
     case 'incorporation': {
@@ -133,11 +177,8 @@ export function describeEvent(
       return `Incorporated on ${formatShortDate(filing.filed)} by ${directors || 'the founders'}${capital !== null ? `; capital ${formatInr(capital)}${formatCroreIfLarge(capital)}` : ''}.`
     }
     case 'share-allotment': {
-      const shares = typeof f.shares === 'number' ? f.shares.toLocaleString('en-IN') : ''
-      const perShareVal = computePerShareInr(
-        raise,
-        typeof f.shares === 'number' ? f.shares : null,
-      )
+      const shares = sharesNum !== null ? sharesNum.toLocaleString('en-IN') : ''
+      const perShareVal = computePerShareInr(raise, sharesNum)
       const perShare = perShareVal !== null ? ` (₹${perShareVal} each)` : ''
       return `${shares ? `${shares} shares allotted` : 'Shares allotted'}${raise !== null ? ` for ${formatInr(raise)}${formatCroreIfLarge(raise)}` : ''}${perShare} on ${formatShortDate(filing.filed)}.`
     }
@@ -152,11 +193,11 @@ export function describeEvent(
     case 'director-joined':
       return `${String(f.name ?? 'A director')} joined as director on ${formatShortDate(filing.filed)}.`
     case 'annual-return': {
-      const count = typeof f.shareholders === 'number' ? ` (${f.shareholders} shareholders)` : ''
-      return `Annual return filed on ${formatShortDate(filing.filed)}${count}.`
+      const count = shareholdersNum !== null ? ` (${shareholdersNum} shareholders)` : ''
+      return `Annual return filed on ${formatShortDate(filing.filed)}${count}${derivedNote}.`
     }
     case 'accounts':
-      return `Accounts filed on ${formatShortDate(filing.filed)} (${filing.form}).`
+      return `Accounts filed on ${formatShortDate(filing.filed)} (${filing.form})${derivedNote}.`
     default:
       return `${filing.form} filed on ${formatShortDate(filing.filed)}.`
   }

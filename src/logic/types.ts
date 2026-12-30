@@ -4,6 +4,7 @@ export interface Issue {
   id: string
   severity: IssueSeverity
   fy: string | null
+  fyList?: string[]
   filingIds: string[]
   message: string
   handling: string
@@ -44,6 +45,7 @@ export interface NormalisedFiling {
   financialYear: string | null
   fyDerived: boolean
   unit: string | null
+  declaredUnit: string | null
   revenueRaw: number | null
   profitRaw: number | null
   revenueLakh: number | null
@@ -104,7 +106,7 @@ export interface StorySummary {
   sentences: string[]
 }
 
-export type LoanStatus = 'Repaid' | 'Open' | 'Date conflict — verify'
+export type LoanStatus = 'Repaid' | 'Partially repaid' | 'Open' | 'Date conflict — verify'
 
 export interface LoanSummaryItem {
   key: string
@@ -122,6 +124,7 @@ export interface LoanStatusSummary {
   counts: {
     open: number
     repaid: number
+    partial: number
     conflict: number
   }
   unmatchedCount: number
@@ -147,6 +150,7 @@ export interface Story {
   company: string
   note: string | null
   years: YearRow[]
+  omittedGapLabels: string[]
   issues: Issue[]
   events: NormalisedFiling[]
   invalidRecords: InvalidRecord[]

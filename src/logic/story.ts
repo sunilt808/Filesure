@@ -1,9 +1,9 @@
 import { formatLakh, formatPct, formatShortDate, roundTo } from './format'
 import { resolveFilings } from './issues'
 import { summarizeLoans } from './loans'
-import { normaliseFilings } from './normalise'
+import { classifyForm, normaliseFilings, normalizeFinancialYear } from './normalise'
 import { parseFilingsInput } from './parse'
-import { computePerShareInr } from './view'
+import { computeIssueCounts, computePerShareInr, readDisplayNumber } from './view'
 import type {
   CapitalAllotment,
   CapitalOwnership,
@@ -27,24 +27,32 @@ function nextFy(fy: string): string {
   return formatFyStart(fyStart(fy) + 1)
 }
 
-function buildOrderedFys(presentFys: string[]): string[] {
+function buildOrderedFys(presentFys: string[]): {
+  orderedFys: string[]
+  omittedGapLabels: string[]
+} {
   const unique = [...new Set(presentFys)].sort((a, b) => fyStart(a) - fyStart(b))
-  if (unique.length <= 1) return unique
-  const result: string[] = []
+  if (unique.length <= 1) return { orderedFys: unique, omittedGapLabels: [] }
+  const orderedFys: string[] = []
+  const omittedGapLabels: string[] = []
   for (let i = 0; i < unique.length; i++) {
-    result.push(unique[i])
+    orderedFys.push(unique[i])
     if (i < unique.length - 1) {
       const a = fyStart(unique[i])
       const b = fyStart(unique[i + 1])
       const gap = b - a - 1
       if (gap > 0 && gap <= 10) {
         for (let s = a + 1; s < b; s++) {
-          result.push(formatFyStart(s))
+          orderedFys.push(formatFyStart(s))
         }
+      } else if (gap > 10) {
+        omittedGapLabels.push(
+          `Long gap with no filings: FY ${formatFyStart(a + 1)} to FY ${formatFyStart(b - 1)} (${gap} years) — omitted from axis.`,
+        )
       }
     }
   }
-  return result
+  return { orderedFys, omittedGapLabels }
 }
 
 function plural(n: number, singular: string, pluralForm: string): string {
@@ -64,7 +72,6 @@ function buildSummary(
     .filter((r) => r.profitLakh !== null && r.profitLakh < 0)
     .map((r) => r.fy)
   const missingYears = years.filter((r) => r.status === 'missing').map((r) => r.fy)
-  const highIssues = issues.filter((i) => i.severity === 'high')
 
   const incorporation = events.find((e) => e.kind === 'incorporation')
   const isPartYear =
@@ -101,8 +108,21 @@ function buildSummary(
         : 'Profit stayed positive in every year with accounts.',
     )
 
+    const suspectFys = new Set(
+      issues
+        .filter((i) => i.id.startsWith('suspected-unit-') && i.fy)
+        .map((i) => i.fy!),
+    )
     const changes = withAccounts
-      .map((r) => ({ fy: r.fy, yoy: r.yoyRevenuePct }))
+      .map((r, idx) => {
+        const prev = idx > 0 ? withAccounts[idx - 1] : null
+        const prevSuspect = prev ? suspectFys.has(prev.fy) : false
+        const curSuspect = suspectFys.has(r.fy)
+        return {
+          fy: r.fy,
+          yoy: curSuspect || prevSuspect ? null : r.yoyRevenuePct,
+        }
+      })
       .filter((c): c is { fy: string; yoy: number } => c.yoy !== null)
     const biggestJump = changes.reduce<{ fy: string; yoy: number } | null>(
       (best, c) => (!best || c.yoy > best.yoy ? c : best),
@@ -119,7 +139,11 @@ function buildSummary(
         ? ` (FY ${partYearFy} was a part year, so this jump is against a part-year base)`
         : ''
 
-    if (hasNegativeYoy && hasPositiveYoy && biggestJump && biggestDrop) {
+    if (suspectFys.size > 0 && changes.length === 0) {
+      sentences.push(
+        'Growth figures are withheld for years with unresolved unit warnings — verify before quoting percentages.',
+      )
+    } else if (hasNegativeYoy && hasPositiveYoy && biggestJump && biggestDrop) {
       sentences.push(
         `Growth was uneven: revenue jumped ${formatPct(biggestJump.yoy)} in FY ${biggestJump.fy}${jumpOffPartYear} and fell ${formatPct(Math.abs(biggestDrop.yoy))} in FY ${biggestDrop.fy}.`,
       )
@@ -136,10 +160,16 @@ function buildSummary(
         `Revenue fell ${formatPct(Math.abs(biggestDrop.yoy))} in FY ${biggestDrop.fy}.`,
       )
     }
+    if (suspectFys.size > 0 && changes.length > 0) {
+      sentences.push(
+        'Growth percentages for years with unresolved unit warnings are excluded until verified.',
+      )
+    }
   }
 
-  const issueCount = issues.length + invalidCount
-  const highIssueCount = highIssues.length + invalidCount
+  const counts = computeIssueCounts(issues, invalidCount > 0 ? Array(invalidCount) : [])
+  const issueCount = counts.all
+  const highIssueCount = counts.high
   const otherCount = issueCount - highIssueCount
 
   if (issueCount > 0) {
@@ -179,10 +209,7 @@ function buildCapitalOwnership(filings: NormalisedFiling[]): CapitalOwnership {
   const incorporation = inc
     ? {
         date: inc.filed,
-        capitalInr:
-          typeof inc.fields.capital_inr === 'number' && Number.isFinite(inc.fields.capital_inr)
-            ? inc.fields.capital_inr
-            : null,
+        capitalInr: readDisplayNumber(inc.fields.capital_inr),
       }
     : null
 
@@ -190,14 +217,8 @@ function buildCapitalOwnership(filings: NormalisedFiling[]): CapitalOwnership {
     .filter((f) => f.kind === 'share-allotment')
     .sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))
     .map((f) => {
-      const shares =
-        typeof f.fields.shares === 'number' && Number.isFinite(f.fields.shares)
-          ? f.fields.shares
-          : null
-      const raisedInr =
-        typeof f.fields.raised_inr === 'number' && Number.isFinite(f.fields.raised_inr)
-          ? f.fields.raised_inr
-          : null
+      const shares = readDisplayNumber(f.fields.shares)
+      const raisedInr = readDisplayNumber(f.fields.raised_inr)
       return {
         id: f.id,
         date: f.filed,
@@ -214,20 +235,29 @@ function buildCapitalOwnership(filings: NormalisedFiling[]): CapitalOwnership {
   const totalRaisedInr =
     raisedValues.length > 0 ? raisedValues.reduce((sum, v) => sum + v, 0) : null
 
-  const shareholderTrail = filings
-    .filter(
-      (f) =>
-        f.kind === 'annual-return' &&
-        typeof f.fields.shareholders === 'number' &&
-        Number.isFinite(f.fields.shareholders) &&
-        Boolean(f.financialYear),
-    )
-    .sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))
-    .map((f) => ({
-      fy: f.financialYear!,
-      count: f.fields.shareholders as number,
-      id: f.id,
-    }))
+  const trailByFy = new Map<string, { fy: string; count: number; id: string; filed: string; order: number }>()
+  for (const f of filings) {
+    if (f.kind !== 'annual-return' || !f.financialYear) continue
+    const count = readDisplayNumber(f.fields.shareholders)
+    if (count === null) continue
+    const prev = trailByFy.get(f.financialYear)
+    if (
+      !prev ||
+      f.filed > prev.filed ||
+      (f.filed === prev.filed && f.inputOrder > prev.order)
+    ) {
+      trailByFy.set(f.financialYear, {
+        fy: f.financialYear,
+        count,
+        id: f.id,
+        filed: f.filed,
+        order: f.inputOrder,
+      })
+    }
+  }
+  const shareholderTrail = [...trailByFy.values()]
+    .sort((a, b) => fyStart(a.fy) - fyStart(b.fy))
+    .map(({ fy, count, id }) => ({ fy, count, id }))
 
   return {
     incorporation,
@@ -246,7 +276,15 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
   const rawFilings = Array.isArray(payload.filings) ? payload.filings : []
 
   const { filings, invalidRecords } = normaliseFilings(rawFilings)
-  const { accounts, issues, corrections } = resolveFilings(filings)
+  const unplacedAccountsFys = new Set<string>()
+  for (const rec of invalidRecords) {
+    const form = typeof rec.fields.form === 'string' ? rec.fields.form : ''
+    const fy = normalizeFinancialYear(rec.fields.financial_year)
+    if (fy && classifyForm(form) === 'accounts') {
+      unplacedAccountsFys.add(fy)
+    }
+  }
+  const { accounts, issues, corrections } = resolveFilings(filings, unplacedAccountsFys)
 
   const accountByFy = new Map<string, NormalisedFiling>()
   for (const filing of accounts) {
@@ -264,7 +302,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
   const allFys = filings
     .map((f) => f.financialYear)
     .filter((fy): fy is string => Boolean(fy))
-  const orderedFys = buildOrderedFys(allFys)
+  const { orderedFys, omittedGapLabels } = buildOrderedFys(allFys)
 
   const years: YearRow[] = orderedFys.map((fy) => {
     const filing = accountByFy.get(fy) ?? null
@@ -284,7 +322,9 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
       marginPct,
       yoyRevenuePct: null,
       correction,
-      issueIds: issues.filter((i) => i.fy === fy).map((i) => i.id),
+      issueIds: issues
+        .filter((i) => i.fy === fy || (i.fyList && i.fyList.includes(fy)))
+        .map((i) => i.id),
       events: eventsByFy.get(fy) ?? [],
       accountsFiling: filing,
     }
@@ -294,6 +334,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
     const prev = years[i - 1]
     const current = years[i]
     if (
+      fyStart(current.fy) - fyStart(prev.fy) === 1 &&
       prev.status === 'accounts' &&
       current.status === 'accounts' &&
       prev.revenueLakh !== null &&
@@ -311,6 +352,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
     company,
     note,
     years,
+    omittedGapLabels,
     issues,
     events: filings,
     invalidRecords,
@@ -329,13 +371,14 @@ export function buildStoryFromText(text: string): Story {
       company: 'Company name not stated',
       note: null,
       years: [],
+      omittedGapLabels: [],
       issues: [],
       events: [],
       invalidRecords: [],
       parseErrors: parsed.errors,
       loans: {
         items: [],
-        counts: { open: 0, repaid: 0, conflict: 0 },
+        counts: { open: 0, repaid: 0, partial: 0, conflict: 0 },
         unmatchedCount: 0,
       },
       capitalOwnership: {

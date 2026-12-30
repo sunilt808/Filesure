@@ -9,6 +9,8 @@ import {
   type TimelineFilter,
 } from '../logic/view'
 
+const TIMELINE_EVENTS_PREVIEW = 25
+
 interface TimelineProps {
   story: Story
   onRevealIssue?: (issueId: string) => void
@@ -16,15 +18,26 @@ interface TimelineProps {
 
 export function Timeline({ story, onRevealIssue }: TimelineProps) {
   const [filter, setFilter] = useState<TimelineFilter>('all')
+  const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
   useEffect(() => {
     setFilter('all')
+    setExpandedYears({})
   }, [story])
 
-  const issuesById = new Map<string, Issue>(story.issues.map((i) => [i.id, i]))
-  const { pairs } = pairLoans(story.events)
-  const doubtfulFilingUids = new Set(
-    pairs.filter((p) => p.conflict && p.repayment).map((p) => p.repayment!.uid),
+  const issuesById = useMemo(
+    () => new Map<string, Issue>(story.issues.map((i) => [i.id, i])),
+    [story.issues],
   )
+  const { doubtfulFilingUids, orphanFilingUids } = useMemo(() => {
+    const { pairs, unmatchedRepayments } = pairLoans(story.events)
+    return {
+      doubtfulFilingUids: new Set(
+        pairs.filter((p) => p.conflict && p.repayment).map((p) => p.repayment!.uid),
+      ),
+      orphanFilingUids: new Set(unmatchedRepayments.map((r) => r.uid)),
+    }
+  }, [story.events])
+
   const partYearFy = story.summary.partYearFy
   const partYearNextFy = partYearFy
     ? `${Number(partYearFy.slice(0, 4)) + 1}-${String((Number(partYearFy.slice(0, 4)) + 2) % 100).padStart(2, '0')}`
@@ -33,6 +46,7 @@ export function Timeline({ story, onRevealIssue }: TimelineProps) {
   const accountsYears = useMemo(() => filterTimelineYears(story.years, 'accounts'), [story.years])
   const governanceYears = useMemo(() => filterTimelineYears(story.years, 'governance'), [story.years])
   const visibleYears = useMemo(() => filterTimelineYears(story.years, filter), [story.years, filter])
+  const visibleFySet = useMemo(() => new Set(visibleYears.map((y) => y.fy)), [visibleYears])
   const emptyLabel = filter === 'accounts' ? 'accounts' : 'loans or governance'
 
   return (
@@ -81,8 +95,8 @@ export function Timeline({ story, onRevealIssue }: TimelineProps) {
         </div>
       )}
 
-      {visibleYears.length === 0 ? (
-        <div className="rounded-2xl border border-line bg-white p-5 text-sm text-muted shadow-sm">
+      {visibleYears.length === 0 && (
+        <div className="no-print rounded-2xl border border-line bg-white p-5 text-sm text-muted shadow-sm">
           <p>No {emptyLabel} events in this file.</p>
           <button
             type="button"
@@ -92,18 +106,26 @@ export function Timeline({ story, onRevealIssue }: TimelineProps) {
             Show all years
           </button>
         </div>
-      ) : (
-        <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:pl-6">
-          {visibleYears.map((row) => {
-            const origIdx = story.years.findIndex((y) => y.fy === row.fy)
+      )}
+
+      {story.years.length > 0 && (
+        <ol className="print-allow-break relative space-y-4 border-l-2 border-line pl-5 sm:pl-6">
+          {story.years.map((row, origIdx) => {
+            const inFilter = visibleFySet.has(row.fy)
             return (
               <TimelineCard
                 key={row.fy}
                 row={row}
+                inFilter={inFilter}
                 previousStatus={origIdx > 0 ? story.years[origIdx - 1].status : null}
                 issuesById={issuesById}
                 doubtfulFilingUids={doubtfulFilingUids}
+                orphanFilingUids={orphanFilingUids}
                 partYearFy={partYearNextFy === row.fy ? partYearFy : null}
+                expanded={Boolean(expandedYears[row.fy])}
+                onToggleExpand={() =>
+                  setExpandedYears((prev) => ({ ...prev, [row.fy]: !prev[row.fy] }))
+                }
                 onRevealIssue={onRevealIssue}
               />
             )
@@ -116,17 +138,25 @@ export function Timeline({ story, onRevealIssue }: TimelineProps) {
 
 function TimelineCard({
   row,
+  inFilter,
   previousStatus,
   issuesById,
   doubtfulFilingUids,
+  orphanFilingUids,
   partYearFy,
+  expanded,
+  onToggleExpand,
   onRevealIssue,
 }: {
   row: YearRow
+  inFilter: boolean
   previousStatus: YearRow['status'] | null
   issuesById: Map<string, Issue>
   doubtfulFilingUids: Set<string>
+  orphanFilingUids: Set<string>
   partYearFy: string | null
+  expanded: boolean
+  onToggleExpand: () => void
   onRevealIssue?: (issueId: string) => void
 }) {
   const badIssues = row.issueIds
@@ -134,9 +164,15 @@ function TimelineCard({
     .filter((i): i is Issue => Boolean(i))
 
   const hasHighIssue = badIssues.some((i) => i.severity === 'high')
+  const shownEvents = expanded ? row.events : row.events.slice(0, TIMELINE_EVENTS_PREVIEW)
+  const hiddenEventCount = row.events.length - shownEvents.length
 
   return (
-    <li className="relative rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
+    <li
+      className={`print-card relative rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6 ${
+        inFilter ? '' : 'hidden print:block'
+      }`}
+    >
       <span
         aria-hidden="true"
         className={`absolute -left-[27px] top-6 h-3 w-3 rounded-full border-2 sm:-left-[31px] ${
@@ -159,7 +195,7 @@ function TimelineCard({
                 onRevealIssue(issue.id)
               }
             }}
-            className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 sm:min-h-[32px] ${
+            className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 ${
               issue.severity === 'high'
                 ? 'bg-lossSoft text-loss'
                 : issue.severity === 'medium'
@@ -221,23 +257,38 @@ function TimelineCard({
         </div>
       ) : (
         <p className="mt-3 rounded-xl bg-paper px-3 py-3 text-sm text-muted">
-          No accounts filed for FY {row.fy}. Shown as a gap, with no estimate.
+          {row.events.length > 0
+            ? `No annual accounts on file for FY ${row.fy} — ${row.events.length} other filing${row.events.length === 1 ? '' : 's'} below (no estimates).`
+            : `No accounts filed for FY ${row.fy}. Shown as a gap, with no estimate.`}
         </p>
       )}
 
-      {row.events.length > 0 && (
-        <ul className="mt-4 space-y-2 border-t border-line pt-3 text-sm">
-          {row.events.map((event) => (
-            <li key={event.uid} className="flex flex-wrap items-baseline gap-2">
-              <span className="min-w-0 max-w-full break-all font-medium text-accent">
-                {event.id}
-              </span>
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ink">
-                {describeEvent(event, doubtfulFilingUids)}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {shownEvents.length > 0 && (
+        <div className="mt-4 border-t border-line pt-3">
+          <ul className="space-y-2 text-sm">
+            {shownEvents.map((event) => (
+              <li key={event.uid} className="flex flex-wrap items-baseline gap-2">
+                <span className="min-w-0 max-w-full break-all font-medium text-accent">
+                  {event.id}
+                </span>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ink">
+                  {describeEvent(event, doubtfulFilingUids, orphanFilingUids)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {row.events.length > TIMELINE_EVENTS_PREVIEW && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="no-print mt-3 min-h-[44px] rounded-lg border border-line bg-paper px-3.5 text-xs font-medium text-accent hover:bg-accentSoft"
+            >
+              {expanded
+                ? `Show first ${TIMELINE_EVENTS_PREVIEW} events`
+                : `Show all ${row.events.length} events for FY ${row.fy} (+${hiddenEventCount} more)`}
+            </button>
+          )}
+        </div>
       )}
     </li>
   )

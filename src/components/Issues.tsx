@@ -1,5 +1,12 @@
 import type { InvalidRecord, Issue } from '../logic/types'
-import { filterIssues, issueBadge, pageCount, type IssueFilter } from '../logic/view'
+import {
+  computeIssueCounts,
+  filterIssues,
+  issueBadge,
+  pageCount,
+  summarizeInvalidReasons,
+  type IssueFilter,
+} from '../logic/view'
 
 export const ISSUES_PAGE_SIZE = 20
 const MAX_INLINE_UNPLACED_IDS = 30
@@ -12,6 +19,7 @@ interface IssuesProps {
   onFilterChange: (filter: IssueFilter) => void
   page: number
   onPageChange: (page: number) => void
+  revealedIssueId?: string | null
 }
 
 const severityText: Record<Issue['severity'], string> = {
@@ -27,13 +35,14 @@ export function Issues({
   onFilterChange,
   page,
   onPageChange,
+  revealedIssueId = null,
 }: IssuesProps) {
   const hasUnplaced = invalidRecords.length > 0
-  const unplacedCardCount = hasUnplaced ? 1 : 0
-  const allCount = issues.length + unplacedCardCount
-  const highCount = issues.filter((i) => i.severity === 'high').length + unplacedCardCount
-  const checkCount = issues.filter((i) => i.severity === 'medium').length
-  const noteCount = issues.filter((i) => i.severity === 'low').length
+  const counts = computeIssueCounts(issues, invalidRecords)
+  const allCount = counts.all
+  const highCount = counts.high
+  const checkCount = counts.check
+  const noteCount = counts.note
 
   const visibleIssues = filterIssues(issues, filter)
   const pages = pageCount(visibleIssues.length, ISSUES_PAGE_SIZE)
@@ -47,6 +56,7 @@ export function Issues({
 
   const unplacedShownIds = invalidRecords.slice(0, MAX_INLINE_UNPLACED_IDS).map((r) => r.id).join(', ')
   const unplacedExtra = invalidRecords.length - MAX_INLINE_UNPLACED_IDS
+  const unplacedReasonSummary = hasUnplaced ? summarizeInvalidReasons(invalidRecords) : ''
 
   return (
     <section id="issues" aria-labelledby="issues-heading" className="scroll-mt-20 space-y-4">
@@ -104,11 +114,14 @@ export function Issues({
           </div>
           <p className="mt-2 min-w-0 text-base font-medium text-ink [overflow-wrap:anywhere]">
             {invalidRecords.length} record{invalidRecords.length === 1 ? '' : 's'} could not be placed on the timeline ({unplacedShownIds}
-            {unplacedExtra > 0 ? `... and ${unplacedExtra} more — full list under All filings as filed below` : ''}).
+            {unplacedExtra > 0 ? `... and ${unplacedExtra} more` : ''}).
           </p>
-          <p className="mt-1 text-sm text-muted">
-            Missing required fields (such as filing ID, valid date, or financial year). See &quot;All filings as filed&quot; below for details.
-          </p>
+          {unplacedExtra > 0 && (
+            <p className="hidden print:block mt-1 min-w-0 break-all text-xs text-muted">
+              All unplaced IDs: {invalidRecords.map((r) => r.id).join(', ')}
+            </p>
+          )}
+          <p className="mt-1 text-sm text-muted">{unplacedReasonSummary}</p>
         </div>
       )}
 
@@ -137,13 +150,14 @@ export function Issues({
                   const onScreen = visiblePageIds.has(issue.id)
                   const shownIds = issue.filingIds.slice(0, MAX_INLINE_FILING_IDS)
                   const extraIds = issue.filingIds.length - shownIds.length
+                  const isHighlighted = revealedIssueId === issue.id
                   return (
                     <li
                       key={issue.id}
                       id={`issue-${issue.id}`}
-                      className={`print-card scroll-mt-20 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5 ${
+                      className={`print-card scroll-mt-20 rounded-2xl border border-line bg-white p-4 shadow-sm transition-shadow sm:p-5 ${
                         onScreen ? '' : 'hidden print:block'
-                      }`}
+                      } ${isHighlighted ? 'ring-2 ring-accent ring-offset-2' : ''}`}
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span

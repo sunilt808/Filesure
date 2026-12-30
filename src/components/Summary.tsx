@@ -16,6 +16,11 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
   const fallbackNote = isCustom
     ? 'Figures from your uploaded JSON (not independently verified).'
     : 'Made-up company and figures for this project.'
+  const printDate = new Date().toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
   const spanLabel =
     summary.firstFy && summary.lastFy
       ? summary.firstFy === summary.lastFy
@@ -28,7 +33,7 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <p className="print-only text-xs font-semibold uppercase tracking-widest text-accent">
-            FileSure Company Story — Client Brief
+            FileSure Company Story — Client Brief · {printDate}
           </p>
           <p className="no-print text-xs font-semibold uppercase tracking-widest text-accent">
             A company&apos;s story · FileSure
@@ -37,8 +42,12 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
             {story.company}
           </h1>
           <p className="text-sm text-muted">
-            {story.note ?? fallbackNote}
+            {story.note ? `${story.note} · ` : ''}
+            {fallbackNote}
             {spanLabel && <> · {spanLabel}</>}
+          </p>
+          <p className="print-only text-xs text-muted">
+            Generated locally from uploaded JSON. Verify flagged figures against original MCA filings.
           </p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
@@ -210,21 +219,21 @@ function CapitalOwnershipSection({ story }: { story: Story }) {
             Shareholder progression
           </p>
           {shareholderTrail.length > 0 ? (
-            <>
-              <p className="tabular mt-1 flex flex-wrap items-center gap-x-1.5 text-base font-semibold text-ink">
-                {shareholderTrail.map((s, idx) => (
-                  <span key={`${s.id}-${s.fy}-${idx}`} className="inline-flex items-center gap-1.5">
-                    {idx > 0 && <span className="text-muted">→</span>}
-                    <span>{s.count}</span>
-                  </span>
-                ))}
-              </p>
-              <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
-                {shareholderTrail.map((s, idx) => (
-                  <span key={`${s.id}-fy-${idx}`}>FY {s.fy.slice(2)}</span>
-                ))}
-              </p>
-            </>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-2">
+              {shareholderTrail.map((s, idx) => (
+                <div key={`${s.id}-${s.fy}-${idx}`} className="flex items-center gap-2">
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="text-sm text-muted">
+                      →
+                    </span>
+                  )}
+                  <div className="flex flex-col items-center gap-0.5">
+                    <span className="tabular text-base font-semibold text-ink">{s.count}</span>
+                    <span className="text-xs text-muted">FY {s.fy}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <p className="mt-1 text-xs text-muted">Not stated in this file.</p>
           )}
@@ -236,6 +245,7 @@ function CapitalOwnershipSection({ story }: { story: Story }) {
 
 const loanBadgeClass: Record<LoanStatus, string> = {
   Repaid: 'bg-accentSoft text-accent',
+  'Partially repaid': 'bg-accentSoft text-ink border border-accent/30',
   Open: 'bg-paper text-ink border border-line',
   'Date conflict — verify': 'bg-lossSoft text-loss',
 }
@@ -245,6 +255,8 @@ function LoansStatusSection({ story }: { story: Story }) {
   if (items.length === 0 && unmatchedCount === 0) {
     return null
   }
+  const shownItems = items.slice(0, 20)
+  const extraItems = items.length - shownItems.length
 
   return (
     <div className="mt-5 border-t border-line pt-5">
@@ -254,6 +266,11 @@ function LoansStatusSection({ story }: { story: Story }) {
           <span className="rounded-full bg-paper px-2.5 py-0.5 font-medium text-ink">
             Open: {counts.open}
           </span>
+          {counts.partial > 0 && (
+            <span className="rounded-full bg-accentSoft px-2.5 py-0.5 font-medium text-ink">
+              Partially repaid: {counts.partial}
+            </span>
+          )}
           <span className="rounded-full bg-accentSoft px-2.5 py-0.5 font-medium text-accent">
             Repaid: {counts.repaid}
           </span>
@@ -265,9 +282,9 @@ function LoansStatusSection({ story }: { story: Story }) {
         </div>
       </div>
 
-      {items.length > 0 && (
+      {shownItems.length > 0 && (
         <ul className="mt-3 space-y-2">
-          {items.map((item) => (
+          {shownItems.map((item) => (
             <li
               key={item.key}
               className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-line/60 bg-paper px-3.5 py-2.5 text-sm"
@@ -278,7 +295,9 @@ function LoansStatusSection({ story }: { story: Story }) {
                 <p className="mt-0.5 text-xs text-muted">
                   Registered {formatShortDate(item.regDate)} ({item.regId})
                   {item.payDate && item.payId
-                    ? ` · Repaid ${formatShortDate(item.payDate)} (${item.payId})`
+                    ? item.status === 'Date conflict — verify'
+                      ? ` · Repayment form dated ${formatShortDate(item.payDate)} (${item.payId}) — before registration`
+                      : ` · Repaid ${formatShortDate(item.payDate)} (${item.payId})`
                     : ''}
                 </p>
               </div>
@@ -291,6 +310,11 @@ function LoansStatusSection({ story }: { story: Story }) {
           ))}
         </ul>
       )}
+      {extraItems > 0 && (
+        <p className="mt-2 text-xs font-medium text-muted">
+          + {extraItems} more loan entries — see year cards below.
+        </p>
+      )}
 
       {unmatchedCount > 0 && (
         <p className="mt-2 text-xs text-muted">
@@ -298,7 +322,7 @@ function LoansStatusSection({ story }: { story: Story }) {
         </p>
       )}
       <p className="mt-2 text-xs text-muted">
-        Matched by lender name and exact amount in filing order. Verify against MCA charge register (CHG-1 / CHG-4).
+        Matched by lender name and amount in filing-date order. Verify against MCA charge register (CHG-1 / CHG-4).
       </p>
     </div>
   )

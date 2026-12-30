@@ -1,10 +1,11 @@
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import sampleFilings from './data/filings.json'
 import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
 import type { Story } from './logic/types'
 import type { IssueFilter } from './logic/view'
 import { Issues, ISSUES_PAGE_SIZE } from './components/Issues'
 import { LoadData } from './components/LoadData'
+import { Logo } from './components/Logo'
 import { RawList } from './components/RawList'
 import { Summary } from './components/Summary'
 import { Timeline } from './components/Timeline'
@@ -34,6 +35,13 @@ export default function App() {
   const [issueFilter, setIssueFilter] = useState<IssueFilter>('all')
   const [issuePage, setIssuePage] = useState(0)
   const [chartsReady, setChartsReady] = useState(false)
+  const [revealedIssueId, setRevealedIssueId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!revealedIssueId) return
+    const timer = window.setTimeout(() => setRevealedIssueId(null), 2500)
+    return () => window.clearTimeout(timer)
+  }, [revealedIssueId])
 
   function handleLoad(text: string) {
     const next = buildStoryFromText(text)
@@ -64,6 +72,7 @@ export default function App() {
     if (idx >= 0) {
       setIssuePage(Math.floor(idx / ISSUES_PAGE_SIZE))
     }
+    setRevealedIssueId(issueId)
     window.requestAnimationFrame(() => {
       document.getElementById(`issue-${issueId}`)?.scrollIntoView({ behavior: 'smooth' })
     })
@@ -74,11 +83,11 @@ export default function App() {
       <nav aria-label="Primary" className="no-print sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
-              FS
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-ink">FileSure</span>
-            <span className="hidden text-xs text-muted sm:inline">· Company Story</span>
+            <Logo className="h-9 w-9 shrink-0" />
+            <div className="leading-tight">
+              <span className="block text-sm font-bold tracking-tight text-ink">FileSure</span>
+              <span className="block text-xs font-medium text-muted">Company Story</span>
+            </div>
           </div>
           <div className="flex items-center gap-2 text-xs font-medium text-muted sm:gap-4">
             {story.hasFilings && (
@@ -94,6 +103,9 @@ export default function App() {
                 </a>
                 <a href="#issues" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
                   Data audit
+                </a>
+                <a href="#load-data" className="inline-flex min-h-[44px] items-center px-1 hover:text-accent">
+                  Load JSON
                 </a>
                 <button
                   type="button"
@@ -142,6 +154,7 @@ export default function App() {
               }}
               page={issuePage}
               onPageChange={setIssuePage}
+              revealedIssueId={revealedIssueId}
             />
             <RawList story={story} />
           </>
@@ -167,13 +180,14 @@ export default function App() {
           error={error}
           clearError={() => setError(null)}
           isCustom={isCustom}
+          hasGoodView={story.hasFilings}
           showReset={story.hasFilings}
           onLoad={handleLoad}
           onReset={handleReset}
         />
 
         <footer className="border-t border-line pt-4 text-xs text-muted">
-          All figures are shown in ₹ lakh. Nothing leaves your browser.
+          Revenue and profit are in ₹ lakh; loans, allotments and capital are in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser.
         </footer>
       </main>
     </div>

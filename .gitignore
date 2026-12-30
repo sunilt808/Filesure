@@ -3,6 +3,7 @@
 !.env.example
 tmp
 /tmp
+.vercel
 node_modules
 dist
 coverage

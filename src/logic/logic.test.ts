@@ -10,11 +10,13 @@ import { classifyForm, convertToLakh, deriveFinancialYear, parseFilingDate } fro
 import { parseFilingsInput } from './parse'
 import {
   chartSeriesPoints,
+  computeIssueCounts,
   computePerShareInr,
   describeEvent,
   filterIssues,
   filterTimelineYears,
   selectChartTicks,
+  summarizeInvalidReasons,
 } from './view'
 
 type ExpectedRow = (typeof expectedValues)[number]
@@ -345,6 +347,20 @@ describe('Phase 1 regression fixes (P1.1 - P1.9)', () => {
       '2 things to check in the data: 1 high-priority item and 1 other note.',
     )
 
+    // FIX-02: 5 invalid records + 1 medium issue => 2 cards (All 2, High 1)
+    const fiveInv = buildStoryFromPayload({
+      company: 'Five Inv',
+      filings: [
+        { foo: 1 }, { foo: 2 }, { foo: 3 }, { foo: 4 }, { foo: 5 },
+        { id: 'A1', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'bananas', revenue: 100, profit: 10 },
+      ],
+    })
+    const cardCounts = computeIssueCounts(fiveInv.issues, fiveInv.invalidRecords)
+    expect(fiveInv.summary.issueCount).toBe(cardCounts.all)
+    expect(fiveInv.summary.highIssueCount).toBe(cardCounts.high)
+    expect(cardCounts.all).toBe(2)
+    expect(cardCounts.high).toBe(1)
+
     expect(hasRevisionNote('not revised')).toBe(false)
     expect(hasRevisionNote('Revised')).toBe(true)
 
@@ -551,5 +567,122 @@ describe('Phase 3 scale & grouping (P3.1)', () => {
     const valIssues = repeated.issues.filter((i) => i.id.startsWith('validation-'))
     expect(valIssues).toHaveLength(1)
     expect(valIssues[0].filingIds).toHaveLength(50)
+  })
+})
+
+describe('Post-review fixes (FIX-01 - FIX-13)', () => {
+  it('FIX-03: does not blame healthy neighbours and withholds headline growth on suspected-unit years', () => {
+    const s8a = buildStoryFromPayload({
+      company: 'S8A Co',
+      filings: [
+        { id: 'B0', form: 'Accounts', filed: '2019-10-01', financial_year: '2018-19', unit: 'lakhs', revenue: 1000, profit: 100 },
+        { id: 'B1', form: 'Accounts', filed: '2020-10-01', financial_year: '2019-20', unit: 'lakhs', revenue: 40, profit: 4 },
+        { id: 'B2', form: 'Accounts', filed: '2021-10-01', financial_year: '2020-21', unit: 'lakhs', revenue: 1100, profit: 110 },
+      ],
+    })
+    const suspects = s8a.issues.filter((i) => i.id.startsWith('suspected-unit-'))
+    expect(suspects).toHaveLength(1)
+    expect(suspects[0].filingIds).toEqual(['B1'])
+    expect(s8a.summary.sentences.join(' ')).not.toContain('2650.0%')
+    expect(s8a.summary.sentences.join(' ')).toContain('withheld')
+  })
+
+  it('FIX-04: groups distinct unknown units into one issue and bounds all issue messages', () => {
+    const manyUnits = buildStoryFromPayload({
+      company: 'Many Units Co',
+      filings: Array.from({ length: 1500 }, (_, i) => ({
+        id: `U${i}`,
+        form: 'Accounts',
+        filed: '2024-10-01',
+        financial_year: '2023-24',
+        unit: `weird-unit-${i}`,
+        revenue: 100,
+        profit: 10,
+      })),
+    })
+    expect(manyUnits.issues.length).toBeLessThan(10)
+    expect(manyUnits.issues.every((i) => i.message.length <= 600)).toBe(true)
+  })
+
+  it('FIX-06 & FIX-09: marks derived FY on annual return without false "none for FY" and orders shareholders by FY', () => {
+    const s4 = cloneSample()
+    const s1015 = (s4.filings as Array<Record<string, unknown>>).find((f) => f.id === 'S1015')!
+    s1015.financial_year = null
+    const story = buildStoryFromPayload(s4)
+    const cov = story.issues.find((i) => i.id === 'annual-return-coverage')!
+    expect(cov.message).not.toContain('none for FY 2016-17')
+    expect(describeEvent(story.events.find((e) => e.id === 'S1015')!)).toContain('estimated from filing date')
+
+    const lateReturn = buildStoryFromPayload({
+      company: 'Late Return Co',
+      filings: [
+        { id: 'R1', form: 'MGT-7', filed: '2023-10-15', financial_year: '2021-22', shareholders: 12 },
+        { id: 'R2', form: 'MGT-7', filed: '2023-06-15', financial_year: '2022-23', shareholders: 30 },
+        { id: 'R3', form: 'MGT-7', filed: '2024-10-15', financial_year: '2023-24', shareholders: 45 },
+      ],
+    })
+    expect(lateReturn.capitalOwnership.shareholderTrail.map((t) => t.count)).toEqual([12, 30, 45])
+  })
+
+  it('FIX-07 & FIX-08: keeps exact 8.91 tooltip notes, 2-decimal per-share, and summarizes invalid reasons', () => {
+    const s = sampleStory()
+    const asFiled = chartSeriesPoints(s.years, 'revenue', 'asFiled')
+    const p23 = asFiled.find((p) => p.fy === '2023-24')!
+    expect(p23.asFiledComparisonNote).toContain('As filed: ₹8.91 L')
+    expect(p23.asFiledComparisonNote).toContain('declared unit: lakhs')
+    expect(computePerShareInr(1000, 80)).toBe(12.5)
+    expect(summarizeInvalidReasons([{ uid: 'r0', index: 0, id: 'X', reasons: ['unrecognised filing date "bad"'], fields: {} }])).toContain('unrecognised filing date')
+  })
+
+  it('FIX-10: skips YoY across >10y gaps, attaches range badges, treats identical re-filings as Low, and ignores lakh/lakhs synonyms', () => {
+    const s5a = buildStoryFromPayload({
+      company: 'Chasm Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2005-10-01', financial_year: '2004-05', unit: 'lakhs', revenue: 100, profit: 10 },
+        { id: 'A2', form: 'Accounts', filed: '2019-10-01', financial_year: '2018-19', unit: 'lakhs', revenue: 200, profit: 20 },
+      ],
+    })
+    expect(s5a.years.find((y) => y.fy === '2018-19')?.yoyRevenuePct).toBeNull()
+    expect(s5a.omittedGapLabels.length).toBe(1)
+
+    const s5b = buildStoryFromPayload({
+      company: 'Range Badge Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2018-10-01', financial_year: '2017-18', unit: 'lakhs', revenue: 100, profit: 10 },
+        { id: 'A2', form: 'Accounts', filed: '2022-10-01', financial_year: '2021-22', unit: 'lakhs', revenue: 200, profit: 20 },
+      ],
+    })
+    expect(s5b.years.find((y) => y.fy === '2018-19')?.issueIds).toContain('missing-accounts-2018-19-2020-21')
+    expect(s5b.years.find((y) => y.fy === '2019-20')?.issueIds).toContain('missing-accounts-2018-19-2020-21')
+    expect(s5b.years.find((y) => y.fy === '2020-21')?.issueIds).toContain('missing-accounts-2018-19-2020-21')
+
+    const identicalRefile = buildStoryFromPayload({
+      company: 'Refile Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2020-09-10', financial_year: '2019-20', unit: 'lakh', revenue: 500, profit: 50 },
+        { id: 'A2', form: 'Accounts', filed: '2020-09-12', financial_year: '2019-20', unit: 'lakhs', revenue: 500, profit: 50 },
+      ],
+    })
+    expect(identicalRefile.issues.some((i) => i.id === 'refile-2019-20' && i.severity === 'low')).toBe(true)
+    expect(identicalRefile.issues.some((i) => i.id === 'mixed-units')).toBe(false)
+  })
+
+  it('FIX-11 & FIX-13: fixes loan-not-paid polarity, reads numeric strings, strips legal suffixes, and supports partial repayments', () => {
+    expect(classifyForm('Loan not paid')).toBe('other')
+    expect(classifyForm('Loan unpaid')).toBe('other')
+    expect(classifyForm('Loan repaid')).toBe('loan-repaid')
+    expect(classifyForm('CHG-4')).toBe('loan-repaid')
+
+    const loansCo = buildStoryFromPayload({
+      company: 'Partial Loans Co',
+      filings: [
+        { id: 'L1', form: 'CHG-1', filed: '2021-01-10', lender: 'HDFC Bank Ltd.', amount_inr: '10000000' },
+        { id: 'P1', form: 'CHG-4', filed: '2021-12-10', lender: 'HDFC Bank', amount_inr: 4000000 },
+      ],
+    })
+    expect(describeEvent(loansCo.events[0])).toContain('1.0 crore')
+    expect(loansCo.loans.counts.partial).toBe(1)
+    expect(loansCo.loans.items[0].status).toBe('Partially repaid')
+    expect(loansCo.issues.filter((i) => i.id === 'loan-orphan-repayment')).toHaveLength(0)
   })
 })

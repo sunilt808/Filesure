@@ -1,4 +1,5 @@
 import { formatInrCompact } from './format'
+import { readDisplayNumber } from './view'
 import type { LoanStatus, LoanStatusSummary, LoanSummaryItem, NormalisedFiling } from './types'
 
 export type { LoanStatus }
@@ -6,6 +7,8 @@ export type { LoanStatus }
 export interface LoanPair {
   registration: NormalisedFiling
   repayment: NormalisedFiling | null
+  repayments: NormalisedFiling[]
+  partial: boolean
   conflict: boolean
   reason: string
 }
@@ -17,12 +20,17 @@ export interface LoanPairResult {
 }
 
 export function normalizeLender(raw: unknown): string {
-  return String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\b(private|pvt|limited|ltd|corporation|corp|inc)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function readAmountInr(filing: NormalisedFiling): number | null {
-  const val = filing.fields.amount_inr
-  return typeof val === 'number' && Number.isFinite(val) ? val : null
+  return readDisplayNumber(filing.fields.amount_inr)
 }
 
 export function pairLoans(filings: NormalisedFiling[]): LoanPairResult {
@@ -39,11 +47,9 @@ export function pairLoans(filings: NormalisedFiling[]): LoanPairResult {
 
   for (const loan of loans) {
     const lenderKey = normalizeLender(loan.fields.lender) || '__missing__'
-    const amount = readAmountInr(loan)
-    const key = `${lenderKey}|${amount ?? 'na'}`
-    const list = groups.get(key) ?? []
+    const list = groups.get(lenderKey) ?? []
     list.push(loan)
-    groups.set(key, list)
+    groups.set(lenderKey, list)
   }
 
   const pairs: LoanPair[] = []
@@ -53,48 +59,96 @@ export function pairLoans(filings: NormalisedFiling[]): LoanPairResult {
     const regs = group.filter((f) => f.kind === 'loan-registered')
     const repays = group.filter((f) => f.kind === 'loan-repaid')
 
-    const pairIndices = new Map<string, number>()
-    for (const reg of regs) {
-      pairIndices.set(reg.uid, pairs.length)
-      pairs.push({
-        registration: reg,
-        repayment: null,
-        conflict: false,
-        reason: '',
-      })
+    interface OpenLot {
+      reg: NormalisedFiling
+      principal: number | null
+      remaining: number | null
+      repayments: NormalisedFiling[]
+      conflict: boolean
+      reason: string
     }
 
-    const usedRegUids = new Set<string>()
+    const lots: OpenLot[] = regs.map((reg) => {
+      const amt = readAmountInr(reg)
+      return {
+        reg,
+        principal: amt,
+        remaining: amt,
+        repayments: [],
+        conflict: false,
+        reason: '',
+      }
+    })
+
     for (const rep of repays) {
-      // Prefer the earliest unmatched registration dated on or before repayment
-      const priorReg = regs.find((r) => !usedRegUids.has(r.uid) && r.filed <= rep.filed)
-      if (priorReg) {
-        usedRegUids.add(priorReg.uid)
-        const idx = pairIndices.get(priorReg.uid)!
-        pairs[idx] = {
-          registration: priorReg,
-          repayment: rep,
-          conflict: false,
-          reason: '',
+      const repAmt = readAmountInr(rep)
+
+      // 1. Exact remaining amount match on or before repayment date (FIFO)
+      const exactPrior = lots.find(
+        (lot) =>
+          !lot.conflict &&
+          lot.reg.filed <= rep.filed &&
+          (lot.remaining === null
+            ? lot.repayments.length === 0 && repAmt === null
+            : repAmt !== null && Math.abs(lot.remaining - repAmt) < 0.01 && lot.remaining > 0),
+      )
+      if (exactPrior) {
+        exactPrior.repayments.push(rep)
+        if (exactPrior.remaining !== null && repAmt !== null) {
+          exactPrior.remaining = Math.max(0, exactPrior.remaining - repAmt)
         }
         continue
       }
 
-      // Otherwise look ahead for the nearest future unmatched registration
-      const futureReg = regs.find((r) => !usedRegUids.has(r.uid) && r.filed > rep.filed)
-      if (futureReg) {
-        usedRegUids.add(futureReg.uid)
-        const idx = pairIndices.get(futureReg.uid)!
-        pairs[idx] = {
-          registration: futureReg,
-          repayment: rep,
-          conflict: true,
-          reason: 'Repayment is dated before loan registration for the same lender and amount.',
-        }
+      // 2. Partial repayment against an open prior registration (FIFO)
+      const partialPrior =
+        repAmt !== null && repAmt > 0
+          ? lots.find(
+              (lot) =>
+                !lot.conflict &&
+                lot.reg.filed <= rep.filed &&
+                lot.remaining !== null &&
+                lot.remaining > repAmt,
+            )
+          : undefined
+      if (partialPrior && partialPrior.remaining !== null && repAmt !== null) {
+        partialPrior.repayments.push(rep)
+        partialPrior.remaining = partialPrior.remaining - repAmt
+        continue
+      }
+
+      // 3. Look ahead for nearest future unmatched registration with matching amount
+      const futureMatch = lots.find(
+        (lot) =>
+          lot.repayments.length === 0 &&
+          lot.reg.filed > rep.filed &&
+          (lot.principal === repAmt || (lot.principal === null && repAmt === null)),
+      )
+      if (futureMatch) {
+        futureMatch.repayments.push(rep)
+        futureMatch.conflict = true
+        futureMatch.reason =
+          'Repayment is dated before loan registration for the same lender and amount.'
         continue
       }
 
       unmatchedRepayments.push(rep)
+    }
+
+    for (const lot of lots) {
+      const isPartial =
+        !lot.conflict &&
+        lot.repayments.length > 0 &&
+        lot.remaining !== null &&
+        lot.remaining > 0.01
+      pairs.push({
+        registration: lot.reg,
+        repayment: lot.repayments[lot.repayments.length - 1] ?? null,
+        repayments: lot.repayments,
+        partial: isPartial,
+        conflict: lot.conflict,
+        reason: lot.reason,
+      })
     }
   }
 
@@ -109,7 +163,7 @@ export function pairLoans(filings: NormalisedFiling[]): LoanPairResult {
 
 export function summarizeLoans(filings: NormalisedFiling[]): LoanStatusSummary {
   const { pairs, unmatchedRepayments } = pairLoans(filings)
-  const counts = { open: 0, repaid: 0, conflict: 0 }
+  const counts = { open: 0, repaid: 0, partial: 0, conflict: 0 }
 
   const items: LoanSummaryItem[] = pairs.map((pair) => {
     const reg = pair.registration
@@ -118,6 +172,9 @@ export function summarizeLoans(filings: NormalisedFiling[]): LoanStatusSummary {
     if (pair.conflict) {
       status = 'Date conflict — verify'
       counts.conflict += 1
+    } else if (pair.partial) {
+      status = 'Partially repaid'
+      counts.partial += 1
     } else if (rep) {
       status = 'Repaid'
       counts.repaid += 1
@@ -128,11 +185,7 @@ export function summarizeLoans(filings: NormalisedFiling[]): LoanStatusSummary {
 
     const lenderRaw = typeof reg.fields.lender === 'string' ? reg.fields.lender.trim() : ''
     const amountRaw =
-      typeof reg.fields.amount_inr === 'number' && Number.isFinite(reg.fields.amount_inr)
-        ? reg.fields.amount_inr
-        : rep && typeof rep.fields.amount_inr === 'number' && Number.isFinite(rep.fields.amount_inr)
-          ? rep.fields.amount_inr
-          : null
+      readAmountInr(reg) ?? (rep ? readAmountInr(rep) : null)
 
     return {
       key: `${reg.uid}-${rep?.uid ?? 'open'}`,

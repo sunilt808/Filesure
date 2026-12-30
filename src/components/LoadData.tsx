@@ -6,6 +6,7 @@ interface LoadDataProps {
   error: string | null
   clearError: () => void
   isCustom: boolean
+  hasGoodView?: boolean
   showReset?: boolean
   onLoad: (text: string) => void
   onReset: () => void
@@ -15,6 +16,7 @@ export function LoadData({
   error,
   clearError,
   isCustom,
+  hasGoodView = true,
   showReset = true,
   onLoad,
   onReset,
@@ -55,8 +57,9 @@ export function LoadData({
 
   return (
     <section
+      id="load-data"
       aria-labelledby="load-heading"
-      className="no-print space-y-4 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6"
+      className="no-print scroll-mt-20 space-y-4 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6"
     >
       <div>
         <h2 id="load-heading" className="text-lg font-semibold">
@@ -71,7 +74,7 @@ export function LoadData({
         <div role="alert" className="rounded-xl border border-loss bg-lossSoft p-3 text-sm text-loss">
           <p className="font-semibold">We could not show that input</p>
           <p className="mt-1">{shownError}</p>
-          <p className="mt-1">Your last good view is still on the page.</p>
+          {hasGoodView && <p className="mt-1">Your last good view is still on the page.</p>}
         </div>
       )}
 
@@ -98,7 +101,7 @@ export function LoadData({
             const file = e.dataTransfer.files?.[0]
             if (file) void handleFile(file)
           }}
-          className={`flex min-h-[76px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-3 text-center text-sm transition ${
+          className={`flex min-h-[76px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-3 text-center text-sm transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${
             isDragging
               ? 'border-accent bg-accentSoft ring-2 ring-accent/30'
               : 'border-line bg-paper hover:border-accent'
@@ -171,7 +174,7 @@ export function LoadData({
           rows={4}
           spellCheck={false}
           placeholder='{ "company": "Your Company", "filings": [ ... ] }'
-          className="w-full rounded-lg border border-line bg-paper p-3 font-mono text-sm text-ink focus:border-accent focus:outline-none"
+          className="w-full rounded-lg border border-line bg-paper p-3 font-mono text-sm text-ink focus:border-accent"
         />
         <button
           type="button"

@@ -38,7 +38,11 @@ function useIsNarrow(maxWidth = 640): boolean {
   return narrow
 }
 
-function ChartTooltip({ active, payload }: TooltipProps<number, string>) {
+function ChartTooltip({
+  active,
+  payload,
+  mode,
+}: TooltipProps<number, string> & { mode: ChartMode }) {
   if (!active || !payload?.length) return null
   const point = payload[0].payload as ChartPoint
   return (
@@ -49,7 +53,7 @@ function ChartTooltip({ active, payload }: TooltipProps<number, string>) {
       ) : (
         <>
           <p className="tabular mt-1 font-semibold text-ink">
-            {formatLakh(point.value)}
+            {mode === 'asFiled' ? formatLakhExact(point.value) : formatLakh(point.value)}
             {point.loss && <span className="ml-2 text-xs font-medium text-loss">Loss</span>}
           </p>
           {point.filingId && <p className="mt-1 text-xs text-muted">Filing {point.filingId}</p>}
@@ -229,7 +233,8 @@ export function Charts({ story, onReady }: Props) {
 
       {activeMode === 'asFiled' && (
         <p className="rounded-xl border border-accent/30 bg-accentSoft px-4 py-2.5 text-xs text-accent">
-          Unverified figures — converted from declared units without unit corrections.
+          Unverified figures — converted from declared units without unit corrections. Summary KPIs,
+          table values and YoY %, and the data audit remain based on corrected figures.
         </p>
       )}
 
@@ -247,7 +252,7 @@ export function Charts({ story, onReady }: Props) {
               <CartesianGrid vertical={false} stroke="#edf1f5" />
               <XAxis {...xAxisProps} />
               <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f2f5f8' }} />
+              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
               {gapYears.map((label) => (
                 <ReferenceLine
                   key={label}
@@ -280,7 +285,7 @@ export function Charts({ story, onReady }: Props) {
               <CartesianGrid vertical={false} stroke="#edf1f5" />
               <XAxis {...xAxisProps} />
               <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f2f5f8' }} />
+              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
               <ReferenceLine y={0} stroke="#9aa7b6" />
               {gapYears.map((label) => (
                 <ReferenceLine
@@ -392,6 +397,7 @@ function ChartFootnotes({
 }) {
   const visibleIds = new Set(visible.map((y) => y.fy))
   const hiddenCorrections = story.years.filter((y) => y.correction && !visibleIds.has(y.fy))
+  const gapFullLabels = visible.filter((y) => y.status === 'missing').map((y) => `FY ${y.fy}`)
 
   return (
     <div className="mt-3 space-y-1 text-xs text-muted">
@@ -410,9 +416,12 @@ function ChartFootnotes({
       )}
       {gaps.length > 0 && (
         <p>
-          FY {gaps.join(', FY ')}: no accounts filed — shown as a gap, not zero, with no
+          {gapFullLabels.join(', ')}: no accounts filed — shown as a gap, not zero, with no
           year-on-year change for the following year.
         </p>
+      )}
+      {story.omittedGapLabels.length > 0 && (
+        <p>{story.omittedGapLabels.join(' ')}</p>
       )}
       {corrected.length > 0 && (
         <p>

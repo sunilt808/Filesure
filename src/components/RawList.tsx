@@ -37,7 +37,7 @@ export function RawList({ story }: RawListProps) {
   return (
     <>
       <p className="print-only text-xs text-muted">
-        Raw filing JSON omitted from print view; available via Download JSON.
+        Raw filing JSON omitted from print view.
       </p>
       <section aria-labelledby="raw-heading" className="no-print rounded-2xl border border-line bg-white">
         <details

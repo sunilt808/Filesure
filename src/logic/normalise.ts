@@ -13,10 +13,19 @@ export function classifyForm(form: string): FormKind {
   if (/^mgt[-\s]?7a?\b/.test(s) || s.includes('annual return')) {
     return 'annual-return'
   }
-  if (/^chg[-\s]?4\b/.test(s) || (s.includes('loan') && /(repaid|repayment|closed|satisf|paid)/.test(s))) {
+  const hasNotPaid = /\b(not\s+paid|unpaid|non[-\s]?payment)\b/.test(s)
+  if (
+    /^chg[-\s]?4\b/.test(s) ||
+    (!hasNotPaid &&
+      s.includes('loan') &&
+      /\b(repaid|repayment|closed|satisfied|satisfaction)\b/.test(s))
+  ) {
     return 'loan-repaid'
   }
-  if (/^chg[-\s]?1\b/.test(s) || (s.includes('loan') && /(register|creat|avail|taken|sanction)/.test(s))) {
+  if (
+    /^chg[-\s]?1\b/.test(s) ||
+    (s.includes('loan') && /\b(register|registered|creation|created|avail|availed|taken|sanction|sanctioned)\b/.test(s))
+  ) {
     return 'loan-registered'
   }
   if (s.includes('incorporat')) {
@@ -25,13 +34,34 @@ export function classifyForm(form: string): FormKind {
   if (s.includes('allot') || /^pas[-\s]?3\b/.test(s)) {
     return 'share-allotment'
   }
-  if (s.includes('director') && /(left|resign|cess|retire)/.test(s)) {
+  if (s.includes('director') && /\b(left|resign|resigned|cessation|retire|retired)\b/.test(s)) {
     return 'director-left'
   }
-  if (s.includes('director') && /(join|appoint)/.test(s)) {
+  if (s.includes('director') && /\b(join|joined|appoint|appointed)\b/.test(s)) {
     return 'director-joined'
   }
   return 'other'
+}
+
+export function canonicalUnit(unit: string | null): string | null {
+  if (!unit) return null
+  switch (unit.trim().toLowerCase()) {
+    case 'rupee':
+    case 'rupees':
+    case 'inr':
+      return 'rupees'
+    case 'lakh':
+    case 'lakhs':
+    case 'lac':
+    case 'lacs':
+      return 'lakhs'
+    case 'crore':
+    case 'crores':
+    case 'cr':
+      return 'crores'
+    default:
+      return unit.trim().toLowerCase()
+  }
 }
 
 export function isAccountsFiling(filing: { kind: FormKind }): boolean {
@@ -127,13 +157,11 @@ export function isValidFinancialYear(value: unknown): value is string {
 }
 
 export function convertToLakh(value: number, unit: string): number | null {
-  switch (unit.trim().toLowerCase()) {
+  switch (canonicalUnit(unit)) {
     case 'rupees':
       return value / 100_000
-    case 'lakh':
     case 'lakhs':
       return value
-    case 'crore':
     case 'crores':
       return value * 100
     default:
@@ -207,8 +235,10 @@ export function normaliseRecord(
   }
 
   const isAccounts = kind === 'accounts'
-  const unit =
+  const rawUnit =
     typeof raw.unit === 'string' && raw.unit.trim() ? raw.unit.trim().toLowerCase() : null
+  const unit = canonicalUnit(rawUnit)
+  const declaredUnit = unit
   const revenue = isAccounts ? readNumeric(raw.revenue) : { raw: null, error: null }
   const profit = isAccounts ? readNumeric(raw.profit) : { raw: null, error: null }
   const validationErrors = [...reasons]
@@ -246,6 +276,7 @@ export function normaliseRecord(
       financialYear,
       fyDerived,
       unit,
+      declaredUnit,
       revenueRaw: revenue.raw,
       profitRaw: profit.raw,
       revenueLakh,

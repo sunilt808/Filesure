@@ -28,6 +28,11 @@ function prevFy(fy: string): string {
   return formatFyStart(fyStart(fy) - 1)
 }
 
+function formatIdSample(ids: string[], max = 10): string {
+  if (ids.length <= max) return ids.join(', ')
+  return `${ids.slice(0, max).join(', ')}, ... and ${ids.length - max} more`
+}
+
 export function hasRevisionNote(note: string | null): boolean {
   return Boolean(note && !/\bnot\s+revised\b/i.test(note) && /\brevis(ed|ion)\b/i.test(note))
 }
@@ -170,22 +175,36 @@ function resolveAccountsByFy(
     } else {
       winner = [...group].sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))[group.length - 1]
       const others = group.filter((f) => f.uid !== winner.uid)
-      const issueId = `conflict-${fy}`
-      issues.push({
-        id: issueId,
-        severity: 'high',
-        fy,
-        filingIds: group.map((f) => f.id),
-        message: `FY ${fy} has ${group.length} different accounts filings (${group.map((f) => f.id).join(', ')}) with no "Revised" note.`,
-        handling: '',
-      })
-      pendingRevisions.push({
-        issueId,
-        fy,
-        winnerUid: winner.uid,
-        loserUids: others.map((f) => f.uid),
-        mode: 'conflict',
-      })
+      const sameNumbers = group.every(
+        (f) => f.revenueLakh === group[0].revenueLakh && f.profitLakh === group[0].profitLakh,
+      )
+      if (sameNumbers && (group[0].revenueLakh !== null || group[0].profitLakh !== null)) {
+        issues.push({
+          id: `refile-${fy}`,
+          severity: 'low',
+          fy,
+          filingIds: group.map((f) => f.id),
+          message: `FY ${fy} accounts appear in ${group.length} filings with identical figures (${formatIdSample(group.map((f) => f.id))}).`,
+          handling: `Used the latest filed (${winner.id}: ${formatLakh(winner.revenueLakh)} revenue, ${formatLakh(winner.profitLakh)} profit); figures are identical across copies.`,
+        })
+      } else {
+        const issueId = `conflict-${fy}`
+        issues.push({
+          id: issueId,
+          severity: 'high',
+          fy,
+          filingIds: group.map((f) => f.id),
+          message: `FY ${fy} has ${group.length} different accounts filings (${formatIdSample(group.map((f) => f.id))}) with no "Revised" note.`,
+          handling: '',
+        })
+        pendingRevisions.push({
+          issueId,
+          fy,
+          winnerUid: winner.uid,
+          loserUids: others.map((f) => f.uid),
+          mode: 'conflict',
+        })
+      }
     }
     accounts.push(winner)
   }
@@ -237,6 +256,7 @@ function correctUnitOutliers(
   const issues: Issue[] = []
   const corrections = new Map<string, UnitCorrection>()
 
+  const interiorSuspectUids = new Set<string>()
   for (let i = 1; i < sorted.length - 1; i++) {
     const prev = sorted[i - 1]
     const candidate = sorted[i]
@@ -256,6 +276,7 @@ function correctUnitOutliers(
 
     const highNeighbour = Math.max(prev.revenueLakh, next.revenueLakh)
     if (candidate.revenueLakh > highNeighbour * OUTLIER_RATIO) {
+      interiorSuspectUids.add(candidate.uid)
       issues.push({
         id: `suspected-unit-${candidate.uid}`,
         severity: 'high',
@@ -287,12 +308,13 @@ function correctUnitOutliers(
     })
 
     if (fits.length !== 1) {
+      interiorSuspectUids.add(candidate.uid)
       issues.push({
         id: `suspected-unit-${candidate.uid}`,
         severity: 'high',
         fy: candidate.financialYear,
         filingIds: [candidate.id],
-        message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueLakh)}, over ${OUTLIER_RATIO}× smaller than neighbouring account years, with no unique unit fit.`,
+        message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueLakh)}, over ${OUTLIER_RATIO}× smaller than neighbouring account years (${formatLakh(prev.revenueLakh)} and ${formatLakh(next.revenueLakh)}), with no unique unit fit.`,
         handling: `Suspected unit mismatch on ${candidate.id} (${formatLakh(candidate.revenueLakh)} vs neighbouring years) — NOT auto-corrected; check the PDF before relying on this year's change %.`,
       })
       continue
@@ -330,16 +352,17 @@ function correctUnitOutliers(
     })
   }
 
-  // Interim P1.9 guard: warn (without mutating) on endpoint unit anomalies
+  // Interim P1.9 guard: warn (without mutating) on endpoint unit anomalies,
+  // comparing against non-suspect positive neighbours so healthy endpoints aren't blamed.
   if (sorted.length >= 2) {
     const endpoints = [0, sorted.length - 1]
     for (const idx of endpoints) {
       const candidate = sorted[idx]
       if (candidate.revenueLakh === null || candidate.revenueLakh <= 0) continue
-      const neighbour = sorted
-        .filter((_, j) => j !== idx)
+      const peers = sorted
+        .filter((n, j) => j !== idx && !interiorSuspectUids.has(n.uid) && n.revenueLakh !== null && n.revenueLakh > 0)
         .sort((a, b) => Math.abs(sorted.indexOf(a) - idx) - Math.abs(sorted.indexOf(b) - idx))
-        .find((n) => n.revenueLakh !== null && n.revenueLakh > 0)
+      const neighbour = peers[0]
       if (!neighbour || neighbour.revenueLakh === null) continue
       const ratio = Math.max(
         neighbour.revenueLakh / candidate.revenueLakh,
@@ -361,7 +384,10 @@ function correctUnitOutliers(
   return { accounts: sorted, issues, corrections }
 }
 
-function detectMissingYears(accounts: NormalisedFiling[]): Issue[] {
+function detectMissingYears(
+  accounts: NormalisedFiling[],
+  unplacedAccountsFys: Set<string> = new Set(),
+): Issue[] {
   const accountFys = accounts.map((f) => f.financialYear).filter((fy): fy is string => Boolean(fy))
   const fys = [...new Set(accountFys)].sort((a, b) => fyStart(a) - fyStart(b))
   if (fys.length < 2) return []
@@ -381,14 +407,17 @@ function detectMissingYears(accounts: NormalisedFiling[]): Issue[] {
       issues.push({
         id: `missing-accounts-${gapStart}-${gapEnd}`,
         severity: 'high',
-        fy: gapStart,
+        fy: fys[i + 1],
         filingIds: [],
         message: `No accounts filings found for ${gap} consecutive years (${gapStart} to ${gapEnd}).`,
         handling: 'Large gap between filings (may be outside this dataset window); shown without phantom year rows or estimates.',
       })
     } else {
       for (let s = startA + 1; s < startB; s++) {
-        smallMissing.push(formatFyStart(s))
+        const missingFy = formatFyStart(s)
+        if (!unplacedAccountsFys.has(missingFy)) {
+          smallMissing.push(missingFy)
+        }
       }
     }
   }
@@ -414,6 +443,7 @@ function detectMissingYears(accounts: NormalisedFiling[]): Issue[] {
         id: `missing-accounts-${first}-${last}`,
         severity: 'high',
         fy: first,
+        fyList: [...run],
         filingIds: [],
         message: `No accounts filings found for ${run.length} consecutive years (${first} to ${last}).`,
         handling: 'Shown as a labelled gap, with no estimate and no year-on-year change for the year after it.',
@@ -467,13 +497,21 @@ export function detectLoanConflicts(filings: NormalisedFiling[]): Issue[] {
   }
 
   if (unmatchedRepayments.length > 0) {
+    const orphanFys = [
+      ...new Set(
+        unmatchedRepayments
+          .map((r) => r.financialYear)
+          .filter((fy): fy is string => Boolean(fy)),
+      ),
+    ]
     issues.push({
       id: 'loan-orphan-repayment',
       severity: 'medium',
-      fy: unmatchedRepayments[0].financialYear,
+      fy: orphanFys[0] ?? null,
+      fyList: orphanFys,
       filingIds: unmatchedRepayments.map((r) => r.id),
-      message: `Repayment(s) found (${unmatchedRepayments.map((r) => r.id).join(', ')}) without a matching earlier loan registration in this file.`,
-      handling: 'Could be a loan registered before this dataset window or a date/lender mismatch — kept as filed.',
+      message: `${unmatchedRepayments.length} repayment${unmatchedRepayments.length === 1 ? '' : 's'} found (${formatIdSample(unmatchedRepayments.map((r) => r.id))}) without a matching earlier loan registration in this file.`,
+      handling: 'May be a partial repayment, a different charge amount, or a lender-name variation — verify against CHG register.',
     })
   }
 
@@ -481,19 +519,30 @@ export function detectLoanConflicts(filings: NormalisedFiling[]): Issue[] {
 }
 
 function detectValidationIssues(filings: NormalisedFiling[]): Issue[] {
-  const groups = new Map<string, NormalisedFiling[]>()
+  const groups = new Map<string, { filings: NormalisedFiling[]; samples: Set<string> }>()
   for (const filing of filings) {
     if (filing.validationErrors.length === 0) continue
-    const sig = [...filing.validationErrors].sort().join(' | ')
-    const list = groups.get(sig) ?? []
-    list.push(filing)
-    groups.set(sig, list)
+    const categories = filing.validationErrors.map((err) => {
+      const match = /"([^"]+)"/.exec(err)
+      if (match) {
+        return { cat: err.replace(/"[^"]+"/g, '').trim(), sample: match[1] }
+      }
+      return { cat: err, sample: null }
+    })
+    const sig = [...new Set(categories.map((c) => c.cat))].sort().join(' | ')
+    const entry = groups.get(sig) ?? { filings: [], samples: new Set<string>() }
+    entry.filings.push(filing)
+    for (const c of categories) {
+      if (c.sample && entry.samples.size < 3) entry.samples.add(c.sample)
+    }
+    groups.set(sig, entry)
   }
 
   const issues: Issue[] = []
   let groupIdx = 0
-  for (const [sig, group] of groups) {
+  for (const [sig, entry] of groups) {
     groupIdx += 1
+    const group = entry.filings
     const serious = /revenue|profit|unit|year|date|form/i.test(sig)
     const severity: IssueSeverity = serious ? 'medium' : 'low'
     const handling =
@@ -510,14 +559,14 @@ function detectValidationIssues(filings: NormalisedFiling[]): Issue[] {
         handling,
       })
     } else {
-      const firstFew = group.slice(0, 5).map((f) => f.id).join(', ')
-      const more = group.length > 5 ? ` and ${group.length - 5} more` : ''
+      const exampleText =
+        entry.samples.size > 0 ? ` (e.g. ${[...entry.samples].map((s) => `"${s}"`).join(', ')})` : ''
       issues.push({
         id: `validation-group-${groupIdx}`,
         severity,
         fy: group[0].financialYear,
         filingIds: group.map((f) => f.id),
-        message: `${group.length} filings have the same field issue (${group[0].validationErrors.join('; ')}): ${firstFew}${more}.`,
+        message: `${group.length} filings have ${sig}${exampleText}: ${formatIdSample(group.map((f) => f.id), 5)}.`,
         handling,
       })
     }
@@ -531,7 +580,9 @@ function detectContextIssues(
 ): Issue[] {
   const issues: Issue[] = []
 
-  const units = [...new Set(accounts.map((f) => f.unit).filter((u): u is string => Boolean(u)))]
+  const units = [
+    ...new Set(accounts.map((f) => f.declaredUnit).filter((u): u is string => Boolean(u))),
+  ]
   if (units.length > 1) {
     issues.push({
       id: 'mixed-units',
@@ -550,7 +601,7 @@ function detectContextIssues(
       severity: 'low',
       fy: nonIso[0].financialYear,
       filingIds: nonIso.map((f) => f.id),
-      message: `Most filing dates use YYYY-MM-DD, but ${nonIso.map((f) => f.id).join(', ')} ${nonIso.length === 1 ? 'uses' : 'use'} DD/MM/YYYY.`,
+      message: `Most filing dates use YYYY-MM-DD, but ${formatIdSample(nonIso.map((f) => f.id))} ${nonIso.length === 1 ? 'uses' : 'use'} DD/MM/YYYY.`,
       handling: 'Parsed both date formats; anything else is reported as an invalid date.',
     })
   }
@@ -570,15 +621,26 @@ function detectContextIssues(
 
   const accountFys = accounts.map((f) => f.financialYear).filter((fy): fy is string => Boolean(fy))
   const returns = filings.filter((f) => f.kind === 'annual-return' && f.financialYear)
-  const returnFys = [...new Set(returns.map((f) => f.financialYear!))].sort()
-  const withoutReturns = accountFys.filter((fy) => !returnFys.includes(fy)).sort()
-  if (returnFys.length > 0 && withoutReturns.length > 0) {
+  const explicitReturns = returns.filter((f) => !f.fyDerived)
+  const derivedReturns = returns.filter((f) => f.fyDerived)
+  const explicitReturnFys = [...new Set(explicitReturns.map((f) => f.financialYear!))].sort()
+  const withoutExplicitReturns = accountFys.filter((fy) => !explicitReturnFys.includes(fy)).sort()
+
+  if (returns.length > 0 && withoutExplicitReturns.length > 0) {
+    const derivedNote =
+      derivedReturns.length > 0
+        ? `; ${derivedReturns.length} return(s) had no stated FY and were placed by filing date (${formatIdSample(derivedReturns.map((f) => f.id))})`
+        : ''
+    const explicitPart =
+      explicitReturnFys.length > 0
+        ? `Annual returns with stated FY are in this file only for FY ${explicitReturnFys.join(', FY ')}; no annual return with an explicit FY label found for FY ${withoutExplicitReturns.join(', FY ')}${derivedNote}.`
+        : `${derivedReturns.length} annual return(s) had no stated FY and were placed by filing date (${formatIdSample(derivedReturns.map((f) => f.id))}) — verify which FY they cover.`
     issues.push({
       id: 'annual-return-coverage',
       severity: 'low',
       fy: null,
       filingIds: returns.map((f) => f.id),
-      message: `Annual returns are in this file only for FY ${returnFys.join(', FY ')}; none for FY ${withoutReturns.join(', FY ')}.`,
+      message: explicitPart,
       handling: 'Listed as "not in this file", not as a missing filing — this may be a trimmed sample.',
     })
   }
@@ -590,7 +652,7 @@ function detectContextIssues(
       severity: 'medium',
       fy: derivedAccounts[0].financialYear,
       filingIds: derivedAccounts.map((f) => f.id),
-      message: `Financial year was missing on ${derivedAccounts.length} accounts filing${derivedAccounts.length === 1 ? '' : 's'} (${derivedAccounts.map((f) => f.id).join(', ')}).`,
+      message: `Financial year was missing on ${derivedAccounts.length} accounts filing${derivedAccounts.length === 1 ? '' : 's'} (${formatIdSample(derivedAccounts.map((f) => f.id))}).`,
       handling: 'financial_year was missing or unreadable on these accounts filings. FY was estimated from filing date assuming a 31 March year-end (a filing in FY Y is treated as accounts for FY Y−1) — verify against the actual balance sheet.',
     })
   }
@@ -598,7 +660,10 @@ function detectContextIssues(
   return issues
 }
 
-export function resolveFilings(filings: NormalisedFiling[]): Resolution {
+export function resolveFilings(
+  filings: NormalisedFiling[],
+  unplacedAccountsFys: Set<string> = new Set(),
+): Resolution {
   const { unique, issues: duplicateIssues } = dedupeById(filings)
   const { accounts: rawAccounts, issues: revisionIssues, pendingRevisions } = resolveAccountsByFy(unique)
   const { accounts, issues: outlierIssues, corrections } = correctUnitOutliers(rawAccounts)
@@ -609,7 +674,7 @@ export function resolveFilings(filings: NormalisedFiling[]): Resolution {
     ...duplicateIssues,
     ...revisionIssues,
     ...outlierIssues,
-    ...detectMissingYears(accounts),
+    ...detectMissingYears(accounts, unplacedAccountsFys),
     ...detectLoanConflicts(unique),
     ...detectValidationIssues(unique),
     ...detectContextIssues(filings, accounts),
