@@ -7,22 +7,35 @@ Static, mobile-first story of a made-up company, **Tarangini Packaging Private L
 
 ## Screenshots
 
+### Desktop (1280px)
+
 <table>
   <tr>
-    <th align="left">Desktop (1280px)</th>
-    <th align="left">Charts &amp; Legend (1280px)</th>
+    <th align="left">Company Story &amp; KPIs</th>
+    <th align="left">Revenue &amp; Profit Charts</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/screenshot-desktop.png" alt="Desktop view" width="440" /></td>
-    <td valign="top"><img src="docs/screenshot-desktop-charts.png" alt="Charts view" width="440" /></td>
+    <td valign="top"><img src="docs/screenshot-desktop.png" alt="Desktop story view" width="440" /></td>
+    <td valign="top"><img src="docs/screenshot-desktop-charts.png" alt="Desktop charts view" width="440" /></td>
   </tr>
   <tr>
+    <th align="left">Data Audit &amp; Filters</th>
     <th align="left">Analysis View (<code>#/analysis</code>)</th>
-    <th align="left">Mobile (360px)</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/screenshot-analysis.png" alt="Analysis view" width="440" /></td>
-    <td valign="top"><img src="docs/screenshot-mobile-360.png" alt="Mobile 360px view" width="220" /></td>
+    <td valign="top"><img src="docs/screenshot-desktop-issues.png" alt="Desktop data audit view" width="440" /></td>
+    <td valign="top"><img src="docs/screenshot-analysis.png" alt="Desktop analysis view" width="440" /></td>
+  </tr>
+</table>
+
+### Mobile (360px)
+
+<table>
+  <tr>
+    <th align="left">Mobile Story &amp; Navigation (360px)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshot-mobile-360.png" alt="Mobile 360px view" width="260" /></td>
   </tr>
 </table>
 
