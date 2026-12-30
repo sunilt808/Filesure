@@ -28,6 +28,7 @@ ai-chats/
 │       └── 03-phase-3-polish-submit.md
 └── 03-qa/                                     # Stage 3: QA, 7-role review & fixes
     ├── 01-qa-prompt.md
+    ├── 01b-gemini-master-prompt.md            # 3-phase execution & gate prompt
     └── 02-post-gemini-seven-role-review.md
 ```
 
@@ -49,7 +50,7 @@ ai-chats/
 | **29 Dec 2026** | **2. Planning & Architecture** | Claude | [00-planning-prompt.md](./02-build/00-planning-prompt.md) · [plan/00_START_HERE.md](./02-build/plan/00_START_HERE.md) | Step-by-step planning, architecture, data audit & `expected_values.json` | [Claude Share Link](https://claude.ai/share/a9d71f95-117f-4c37-8eb5-d2a56ade13b4) · Plan extracted |
 | **29–30 Dec 2026** | **2. Build** | OpenCode | [01-build-prompt.md](./02-build/01-build-prompt.md) · [02-opencode-build-session.md](./02-build/02-opencode-build-session.md) ([raw JSON](./02-build/02-opencode-build-session.json)) | Core implementation prompt and full verbatim OpenCode build export | Verbatim export saved |
 | **30 Dec 2026** | **2. Steering Specs (P1–P3)** | OpenCode, Gemini | [00-improvements-plan.md](./02-build/phase-specs/00-improvements-plan.md) · [P1](./02-build/phase-specs/01-phase-1-core-fixes.md) · [P2](./02-build/phase-specs/02-phase-2-features.md) · [P3](./02-build/phase-specs/03-phase-3-polish-submit.md) | Phased fix & improvement specs with exact test and browser gates | Saved |
-| **30–31 Dec 2026** | **3. QA, Review & Fixes** | Gemini, OpenCode | [01-qa-prompt.md](./03-qa/01-qa-prompt.md) · [02-post-gemini-seven-role-review.md](./03-qa/02-post-gemini-seven-role-review.md) | QA testing, 7-role review, bug fixes (`FIX-01`–`FIX-13`), and final verification | Saved *(export remaining full session `.md`s before final submit)* |
+| **30–31 Dec 2026** | **3. QA, Review & Fixes** | Gemini, OpenCode | [01-qa-prompt.md](./03-qa/01-qa-prompt.md) · [01b-gemini-master-prompt.md](./03-qa/01b-gemini-master-prompt.md) · [02-post-gemini-seven-role-review.md](./03-qa/02-post-gemini-seven-role-review.md) | QA testing, 3-phase execution prompt, 7-role review, and bug fixes (`FIX-01`–`FIX-13`) | Saved *(export remaining full session `.md`s before final submit)* |
 
 ## How AI Was Steered
 
