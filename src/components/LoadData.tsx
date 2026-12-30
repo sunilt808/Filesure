@@ -3,12 +3,21 @@ import { MAX_INPUT_BYTES } from '../logic/parse'
 
 interface LoadDataProps {
   error: string | null
+  clearError: () => void
   isCustom: boolean
+  showReset?: boolean
   onLoad: (text: string) => void
   onReset: () => void
 }
 
-export function LoadData({ error, isCustom, onLoad, onReset }: LoadDataProps) {
+export function LoadData({
+  error,
+  clearError,
+  isCustom,
+  showReset = true,
+  onLoad,
+  onReset,
+}: LoadDataProps) {
   const [paste, setPaste] = useState('')
   const [fileError, setFileError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -16,19 +25,21 @@ export function LoadData({ error, isCustom, onLoad, onReset }: LoadDataProps) {
   async function handleFile(file: File | undefined) {
     if (!file) return
     setFileError(null)
-    if (file.size > MAX_INPUT_BYTES) {
-      setFileError('That file is too large. Please use a JSON file under 1 MB.')
-      return
-    }
+    clearError()
     try {
+      if (file.size > MAX_INPUT_BYTES) {
+        setFileError('That file is too large. Please use a JSON file under 1 MB.')
+        return
+      }
       onLoad(await file.text())
     } catch {
       setFileError('Could not read that file. Please try a .json file.')
+    } finally {
+      if (inputRef.current) inputRef.current.value = ''
     }
-    if (inputRef.current) inputRef.current.value = ''
   }
 
-  const shownError = error ?? fileError
+  const shownError = fileError ?? error
 
   return (
     <section aria-labelledby="load-heading" className="space-y-4 rounded-2xl border border-line bg-white p-4 sm:p-6">
@@ -60,12 +71,13 @@ export function LoadData({ error, isCustom, onLoad, onReset }: LoadDataProps) {
             onChange={(e) => void handleFile(e.target.files?.[0])}
           />
         </label>
-        {isCustom && (
+        {isCustom && showReset && (
           <button
             type="button"
             onClick={() => {
               setPaste('')
               setFileError(null)
+              clearError()
               onReset()
             }}
             className="min-h-[44px] rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-paper"
@@ -92,6 +104,7 @@ export function LoadData({ error, isCustom, onLoad, onReset }: LoadDataProps) {
           type="button"
           onClick={() => {
             setFileError(null)
+            clearError()
             onLoad(paste)
           }}
           className="min-h-[44px] rounded-lg border border-accent bg-white px-4 text-sm font-medium text-accent hover:bg-accentSoft"

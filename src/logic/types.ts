@@ -22,9 +22,22 @@ export interface FilingPayload {
 
 export type DateFormat = 'ISO' | 'DD/MM/YYYY'
 
+export type FormKind =
+  | 'accounts'
+  | 'annual-return'
+  | 'loan-registered'
+  | 'loan-repaid'
+  | 'incorporation'
+  | 'share-allotment'
+  | 'director-joined'
+  | 'director-left'
+  | 'other'
+
 export interface NormalisedFiling {
+  uid: string
   id: string
   form: string
+  kind: FormKind
   filed: string
   filedRaw: string
   dateFormat: DateFormat | null
@@ -42,6 +55,7 @@ export interface NormalisedFiling {
 }
 
 export interface InvalidRecord {
+  uid: string
   index: number
   id: string
   reasons: string[]
@@ -79,12 +93,14 @@ export interface StorySummary {
   firstFy: string | null
   lastFy: string | null
   latestAccountsFy: string | null
+  partYearFy: string | null
   yearCount: number
   latestRevenueLakh: number | null
   latestProfitLakh: number | null
   lossYears: string[]
   missingYears: string[]
   issueCount: number
+  highIssueCount: number
   sentences: string[]
 }
 

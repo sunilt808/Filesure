@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest'
 import sampleFilings from '../data/filings.json'
 import expectedValues from '../data/expected_values.json'
 import { buildStoryFromPayload, buildStoryFromText } from './story'
-import { convertToLakh, deriveFinancialYear, parseFilingDate } from './normalise'
+import { formatInrCompact, formatLakh } from './format'
+import { hasRevisionNote } from './issues'
+import { pairLoans } from './loans'
+import { classifyForm, convertToLakh, deriveFinancialYear, parseFilingDate } from './normalise'
 import { parseFilingsInput } from './parse'
+import { describeEvent, selectChartTicks } from './view'
 
 type ExpectedRow = (typeof expectedValues)[number]
 
@@ -67,7 +71,7 @@ describe('sample dataset against expected_values.json', () => {
     const story = sampleStory()
     expect(story.events.filter((e) => e.id === 'S1081')).toHaveLength(2)
     expect(story.years.find((y) => y.fy === '2018-19')?.filingId).toBe('S1081')
-    expect(story.issues.some((i) => i.id === 'duplicate-S1081')).toBe(true)
+    expect(story.issues.some((i) => i.id.startsWith('duplicate-S1081'))).toBe(true)
   })
 
   it('uses revised S1171 instead of S1166', () => {
@@ -102,7 +106,9 @@ describe('sample dataset against expected_values.json', () => {
       filedRevenue: 8.91,
       filedProfit: 0.77,
     })
-    const issue = story.issues.find((i) => i.id === 'unit-outlier-S1239')!
+    const issue = story.issues.find(
+      (i) => i.id.startsWith('unit-outlier-') && i.filingIds.includes('S1239'),
+    )!
     expect(issue.severity).toBe('high')
     expect(issue.message).toContain('8.91')
     expect(issue.handling).toContain('891.0')
@@ -123,7 +129,9 @@ describe('sample dataset against expected_values.json', () => {
 
   it('flags a loan repaid before it was registered', () => {
     const story = sampleStory()
-    const issue = story.issues.find((i) => i.id === 'loan-conflict-S1190-S1102')
+    const issue = story.issues.find(
+      (i) => i.id.startsWith('loan-conflict-') && i.filingIds.includes('S1102'),
+    )
     expect(issue).toBeDefined()
     expect(issue!.severity).toBe('high')
     expect(issue!.filingIds).toEqual(expect.arrayContaining(['S1102', 'S1190']))
@@ -225,5 +233,193 @@ describe('validation and edge inputs', () => {
       filings: [],
     })
     expect(story.company).toBe('<script>alert(1)</script>')
+  })
+})
+
+describe('Phase 1 regression fixes (P1.1 - P1.9)', () => {
+  it('P1.1: isolates unit corrections by uid and keeps all issue ids unique with duplicate ids', () => {
+    const sameIdStory = buildStoryFromPayload({
+      company: 'Same ID Co',
+      filings: [
+        { id: 'SAME', form: 'Accounts', filed: '2022-10-01', financial_year: '2021-22', unit: 'lakhs', revenue: 500, profit: 40 },
+        { id: 'SAME', form: 'Accounts', filed: '2023-10-01', financial_year: '2022-23', unit: 'lakhs', revenue: 6.5, profit: 0.5 },
+        { id: 'SAME', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 800, profit: 70 },
+      ],
+    })
+    expect(sameIdStory.years.filter((y) => y.correction !== null)).toHaveLength(1)
+    expect(sameIdStory.years.find((y) => y.fy === '2022-23')?.correction).not.toBeNull()
+
+    const dupStory = buildStoryFromPayload({
+      company: 'Dup Co',
+      filings: [
+        { id: 'DUP', form: 'Accounts', filed: '2021-10-01', financial_year: '2020-21', unit: 'bananas', revenue: 100, profit: 10 },
+        { id: 'DUP', form: 'Accounts', filed: '2022-10-01', financial_year: '2021-22', unit: 'bananas', revenue: 120, profit: 12 },
+      ],
+    })
+    const ids = dupStory.issues.map((i) => i.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('P1.2: distinguishes missing filings key, typo "filing", empty list, and bare arrays', () => {
+    const missingKey = parseFilingsInput('{}')
+    expect(missingKey.payload).toBeNull()
+    expect(missingKey.errors[0]).toContain('"filings"')
+
+    const typo = parseFilingsInput('{"filing":[{"id":"1"}]}')
+    expect(typo.payload).toBeNull()
+    expect(typo.errors[0]).toContain('plural')
+
+    const emptyExplicit = parseFilingsInput('{"filings":[]}')
+    expect(emptyExplicit.payload).not.toBeNull()
+    expect(emptyExplicit.errors).toEqual([])
+
+    const bareNonEmpty = parseFilingsInput('[{"id":"A1","form":"Accounts","filed":"2024-10-01","financial_year":"2023-24","unit":"lakhs","revenue":100,"profit":10}]')
+    expect(bareNonEmpty.errors).toEqual([])
+    expect(buildStoryFromText('[{"id":"A1","form":"Accounts","filed":"2024-10-01","financial_year":"2023-24","unit":"lakhs","revenue":100,"profit":10}]').hasFilings).toBe(true)
+  })
+
+  it('P1.3: classifies MCA form codes and describes them cleanly', () => {
+    expect(classifyForm('AOC-4')).toBe('accounts')
+    expect(classifyForm('AOC-4 XBRL')).toBe('accounts')
+    expect(classifyForm('MGT-7')).toBe('annual-return')
+    expect(classifyForm('MGT-7A')).toBe('annual-return')
+    expect(classifyForm('CHG-1')).toBe('loan-registered')
+    expect(classifyForm('CHG-4')).toBe('loan-repaid')
+
+    const mcaStory = buildStoryFromPayload({
+      company: 'MCA Co',
+      filings: [
+        { id: 'F1', form: 'AOC-4 XBRL', filed: '2024-10-15', financial_year: '2023-24', unit: 'lakhs', revenue: 500, profit: 40 },
+        { id: 'F2', form: 'MGT-7A', filed: '2024-11-20', financial_year: '2023-24', shareholders: 4 },
+        { id: 'F3', form: 'CHG-1', filed: '2024-05-01', lender: 'SBI', amount_inr: 5_000_000 },
+        { id: 'F4', form: 'CHG-4', filed: '2024-09-01', lender: 'SBI', amount_inr: 5_000_000 },
+      ],
+    })
+    expect(mcaStory.years[0].status).toBe('accounts')
+    expect(mcaStory.years[0].revenueLakh).toBe(500)
+    expect(describeEvent(mcaStory.events.find((e) => e.id === 'F2')!)).toContain('Annual return')
+  })
+
+  it('P1.4: derives accounts FY, normalizes YYYY-YYYY, and unplaces bad-date records', () => {
+    const derived = buildStoryFromPayload({
+      company: 'Derived FY Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2021-01-12', unit: 'lakhs', revenue: 198.3, profit: -22.6 },
+        { id: 'A2', form: 'Accounts', filed: '2021-10-15', financial_year: '2020-2021', unit: 'lakhs', revenue: 250, profit: 20 },
+        { id: 'BADF', form: 'Accounts', filed: 'not-a-date', financial_year: '2021-22', unit: 'lakhs', revenue: 10, profit: 1 },
+      ],
+    })
+    expect(derived.events[0].financialYear).toBe('2019-20')
+    expect(derived.events[0].fyDerived).toBe(true)
+    expect(derived.years.some((y) => y.fy === '2020-21' && y.revenueLakh === 250)).toBe(true)
+    expect(derived.invalidRecords.some((r) => r.id === 'BADF')).toBe(true)
+    expect(derived.years.some((y) => y.filingId === 'BADF')).toBe(false)
+    expect(formatLakh(0.02)).toBe('₹0.02 L')
+    expect(formatLakh(0.002)).toBe('< ₹0.01 L')
+  })
+
+  it('P1.5: enforces truthful summary counts, revision notes, and post-correction revision deltas', () => {
+    const s = sampleStory()
+    expect(s.summary.highIssueCount).toBe(3)
+    expect(s.summary.partYearFy).toBe('2016-17')
+    expect(s.summary.sentences[3]).toBe('9 things to check in the data: 3 high-priority items and 6 other notes.')
+
+    const invAndMed = buildStoryFromPayload({
+      company: 'Mixed',
+      filings: [
+        { foo: 'bar' },
+        { id: 'A1', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'bananas', revenue: 100, profit: 10 },
+      ],
+    })
+    expect(invAndMed.summary.issueCount).toBe(2)
+    expect(invAndMed.summary.highIssueCount).toBe(1)
+    expect(invAndMed.summary.sentences[invAndMed.summary.sentences.length - 1]).toBe(
+      '2 things to check in the data: 1 high-priority item and 1 other note.',
+    )
+
+    expect(hasRevisionNote('not revised')).toBe(false)
+    expect(hasRevisionNote('Revised')).toBe(true)
+
+    const revAndOutlier = buildStoryFromPayload({
+      company: 'Rev Outlier Co',
+      filings: [
+        { id: 'Y1', form: 'Accounts', filed: '2022-10-01', financial_year: '2021-22', unit: 'lakhs', revenue: 120, profit: 10 },
+        { id: 'R1', form: 'Accounts', filed: '2023-10-01', financial_year: '2022-23', unit: 'lakhs', revenue: 120, profit: 12 },
+        { id: 'R2', form: 'Accounts', filed: '2023-11-01', financial_year: '2022-23', unit: 'lakhs', revenue: 1.3, profit: 0.13, note: 'Revised' },
+        { id: 'Y3', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 150, profit: 15 },
+      ],
+    })
+    const revIssue = revAndOutlier.issues.find((i) => i.id === 'revision-2022-23')!
+    expect(revIssue.handling).toContain('₹130.0 L revenue')
+
+    const steady = buildStoryFromPayload({
+      company: 'Steady Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2023-10-01', financial_year: '2022-23', unit: 'lakhs', revenue: 500, profit: 50 },
+        { id: 'A2', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 600, profit: 60 },
+      ],
+    })
+    expect(steady.summary.sentences.join(' ')).not.toContain('Growth was uneven')
+    expect(steady.summary.sentences.join(' ')).not.toContain('data notes below')
+
+    const nullRev = buildStoryFromPayload({
+      company: 'Null Rev Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: null, profit: 10 },
+      ],
+    })
+    expect(nullRev.summary.sentences[0]).not.toContain('revenue reached —')
+  })
+
+  it('P1.6: pairs loans by normalized lender+amount in FIFO order without false conflicts', () => {
+    const cleanLoans = buildStoryFromPayload({
+      company: 'Clean Loans Co',
+      filings: [
+        { id: 'L1', form: 'Loan registered', filed: '2020-01-10', lender: 'HDFC Bank', amount_inr: 5_000_000 },
+        { id: 'P1', form: 'Loan repaid', filed: '2020-12-10', lender: 'HDFC Bank ', amount_inr: 5_000_000 },
+        { id: 'L2', form: 'Loan registered', filed: '2021-03-10', lender: 'HDFC Bank', amount_inr: 5_000_000 },
+        { id: 'P2', form: 'Loan repaid', filed: '2021-12-10', lender: 'HDFC Bank', amount_inr: 5_000_000 },
+      ],
+    })
+    expect(cleanLoans.issues.filter((i) => i.id.startsWith('loan-conflict-'))).toHaveLength(0)
+
+    const oneBeforeThree = buildStoryFromPayload({
+      company: 'Conflict Co',
+      filings: [
+        { id: 'P1', form: 'Loan repaid', filed: '2020-01-01', lender: 'ICICI Bank ', amount_inr: 100_000 },
+        { id: 'L1', form: 'Loan registered', filed: '2020-06-01', lender: 'ICICI Bank', amount_inr: 100_000 },
+        { id: 'L2', form: 'Loan registered', filed: '2021-06-01', lender: 'ICICI Bank', amount_inr: 100_000 },
+        { id: 'L3', form: 'Loan registered', filed: '2022-06-01', lender: 'ICICI Bank', amount_inr: 100_000 },
+      ],
+    })
+    expect(oneBeforeThree.issues.filter((i) => i.id.startsWith('loan-conflict-'))).toHaveLength(1)
+    expect(pairLoans(oneBeforeThree.events).pairs.filter((p) => p.conflict)).toHaveLength(1)
+    expect(formatInrCompact(100_000)).toBe('₹1 lakh')
+    expect(formatInrCompact(null)).toBe('amount not stated')
+  })
+
+  it('P1.8 & P1.9: selects bounded chart ticks and warns on endpoint unit anomalies without false sample warnings', () => {
+    const ticks = selectChartTicks(
+      Array.from({ length: 20 }, (_, i) => `${2005 + i}-${String((6 + i) % 100).padStart(2, '0')}`),
+      5,
+    )
+    expect(ticks.length).toBeLessThanOrEqual(5)
+    expect(ticks[0]).toBe('2005-06')
+    expect(ticks[ticks.length - 1]).toBe('2024-25')
+
+    expect(sampleStory().issues.some((i) => i.id.startsWith('suspected-unit-'))).toBe(false)
+
+    const endpointDrop = buildStoryFromPayload({
+      company: 'Endpoint Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2021-10-01', financial_year: '2020-21', unit: 'lakhs', revenue: 100, profit: 10 },
+        { id: 'A2', form: 'Accounts', filed: '2022-10-01', financial_year: '2021-22', unit: 'lakhs', revenue: 120, profit: 12 },
+        { id: 'A3', form: 'Accounts', filed: '2023-10-01', financial_year: '2022-23', unit: 'lakhs', revenue: 150, profit: 15 },
+        { id: 'A4', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 135, profit: 13 },
+        { id: 'A5', form: 'Accounts', filed: '2025-10-01', financial_year: '2024-25', unit: 'lakhs', revenue: 1.5, profit: 0.1 },
+      ],
+    })
+    expect(endpointDrop.issues.some((i) => i.id.startsWith('suspected-unit-'))).toBe(true)
+    expect(endpointDrop.years.find((y) => y.fy === '2024-25')?.correction).toBeNull()
   })
 })

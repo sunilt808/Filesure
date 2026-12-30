@@ -1,4 +1,5 @@
 import { formatLakh, formatPct } from '../logic/format'
+import { pairLoans } from '../logic/loans'
 import type { Issue, Story, YearRow } from '../logic/types'
 import { describeEvent, issueBadge } from '../logic/view'
 
@@ -8,8 +9,14 @@ interface TimelineProps {
 
 export function Timeline({ story }: TimelineProps) {
   const issuesById = new Map<string, Issue>(story.issues.map((i) => [i.id, i]))
-  const loanConflicts = story.issues.filter((i) => i.id.startsWith('loan-conflict-'))
-  const doubtfulFilingIds = new Set(loanConflicts.flatMap((i) => i.filingIds))
+  const { pairs } = pairLoans(story.events)
+  const doubtfulFilingUids = new Set(
+    pairs.filter((p) => p.conflict && p.repayment).map((p) => p.repayment!.uid),
+  )
+  const partYearFy = story.summary.partYearFy
+  const partYearNextFy = partYearFy
+    ? `${Number(partYearFy.slice(0, 4)) + 1}-${String((Number(partYearFy.slice(0, 4)) + 2) % 100).padStart(2, '0')}`
+    : null
 
   return (
     <section aria-labelledby="timeline-heading" className="space-y-4">
@@ -29,7 +36,8 @@ export function Timeline({ story }: TimelineProps) {
             row={row}
             previousStatus={index > 0 ? story.years[index - 1].status : null}
             issuesById={issuesById}
-            doubtfulFilingIds={doubtfulFilingIds}
+            doubtfulFilingUids={doubtfulFilingUids}
+            partYearFy={partYearNextFy === row.fy ? partYearFy : null}
           />
         ))}
       </ol>
@@ -41,12 +49,14 @@ function TimelineCard({
   row,
   previousStatus,
   issuesById,
-  doubtfulFilingIds,
+  doubtfulFilingUids,
+  partYearFy,
 }: {
   row: YearRow
   previousStatus: YearRow['status'] | null
   issuesById: Map<string, Issue>
-  doubtfulFilingIds: Set<string>
+  doubtfulFilingUids: Set<string>
+  partYearFy: string | null
 }) {
   const badIssues = row.issueIds
     .map((id) => issuesById.get(id))
@@ -124,7 +134,11 @@ function TimelineCard({
               <> · No year-on-year change: the previous year has no accounts</>
             )}
             {row.yoyRevenuePct !== null && (
-              <> · Revenue change {formatPct(row.yoyRevenuePct)}</>
+              <>
+                {' '}
+                · Revenue change {formatPct(row.yoyRevenuePct)}
+                {partYearFy && ` (against part-year FY ${partYearFy})`}
+              </>
             )}
           </p>
         </div>
@@ -137,10 +151,12 @@ function TimelineCard({
       {row.events.length > 0 && (
         <ul className="mt-4 space-y-2 border-t border-line pt-3 text-sm">
           {row.events.map((event) => (
-            <li key={`${event.id}-${event.filedRaw}-${event.inputOrder}`} className="flex gap-2">
-              <span className="shrink-0 font-medium text-accent">{event.id}</span>
-              <span className="break-words text-ink">
-                {describeEvent(event, doubtfulFilingIds)}
+            <li key={event.uid} className="flex flex-wrap items-baseline gap-2">
+              <span className="min-w-0 max-w-full break-all font-medium text-accent">
+                {event.id}
+              </span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ink">
+                {describeEvent(event, doubtfulFilingUids)}
               </span>
             </li>
           ))}

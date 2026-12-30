@@ -32,7 +32,7 @@ export function Issues({ issues, invalidRecords = [] }: IssuesProps) {
             </span>
             <span className="text-xs font-medium text-loss">Unplaced records</span>
           </div>
-          <p className="mt-2 text-base font-medium text-ink">
+          <p className="mt-2 min-w-0 text-base font-medium text-ink [overflow-wrap:anywhere]">
             {invalidRecords.length} record{invalidRecords.length === 1 ? '' : 's'} could not be placed on the timeline ({invalidRecords.map((r) => r.id).join(', ')}).
           </p>
           <p className="mt-1 text-sm text-muted">
@@ -68,10 +68,10 @@ export function Issues({ issues, invalidRecords = [] }: IssuesProps) {
                 <span className="text-xs font-medium text-accent">{issueBadge(issue)}</span>
                 {issue.fy && <span className="text-xs text-muted">FY {issue.fy}</span>}
               </div>
-              <p className="mt-2 text-base font-medium">{issue.message}</p>
-              <p className="mt-1 text-sm text-muted">{issue.handling}</p>
+              <p className="mt-2 min-w-0 text-base font-medium [overflow-wrap:anywhere]">{issue.message}</p>
+              <p className="mt-1 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">{issue.handling}</p>
               {issue.filingIds.length > 0 && (
-                <p className="mt-2 break-words text-xs text-muted">
+                <p className="mt-2 min-w-0 break-all text-xs text-muted">
                   Filings: {issue.filingIds.join(', ')}
                 </p>
               )}

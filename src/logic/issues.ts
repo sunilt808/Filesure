@@ -1,5 +1,6 @@
-import { formatLakh, formatSignedLakh } from './format'
-import { CANONICAL_UNITS, convertToLakh } from './normalise'
+import { formatInrCompact, formatLakh, formatShortDate, formatSignedLakh } from './format'
+import { pairLoans } from './loans'
+import { CANONICAL_UNITS, convertToLakh, isAccountsFiling } from './normalise'
 import type { Issue, IssueSeverity, NormalisedFiling, UnitCorrection } from './types'
 
 const OUTLIER_RATIO = 20
@@ -16,8 +17,8 @@ function nextFy(fy: string): string {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`
 }
 
-function isAccountsFiling(filing: NormalisedFiling): boolean {
-  return filing.form.toLowerCase().includes('account')
+export function hasRevisionNote(note: string | null): boolean {
+  return Boolean(note && !/\bnot\s+revised\b/i.test(note) && /\brevis(ed|ion)\b/i.test(note))
 }
 
 function sameDetails(a: NormalisedFiling, b: NormalisedFiling): boolean {
@@ -55,7 +56,7 @@ function dedupeById(filings: NormalisedFiling[]): {
     if (!allSame) {
       unique.push(...group)
       issues.push({
-        id: `duplicate-conflict-${id}`,
+        id: `duplicate-conflict-${id}-${group[0].uid}`,
         severity: 'medium',
         fy: group[0].financialYear,
         filingIds: [id],
@@ -74,7 +75,7 @@ function dedupeById(filings: NormalisedFiling[]): {
         ? ` with different date formats (${group.map((f) => f.filedRaw).join(' and ')})`
         : ''
     issues.push({
-      id: `duplicate-${id}`,
+      id: `duplicate-${id}-${canonical.uid}`,
       severity: 'low',
       fy: canonical.financialYear,
       filingIds: [id],
@@ -86,9 +87,17 @@ function dedupeById(filings: NormalisedFiling[]): {
   return { unique, issues }
 }
 
+interface PendingRevision {
+  issueId: string
+  fy: string
+  winnerUid: string
+  loserUids: string[]
+  mode: 'single-revised' | 'multi-revised' | 'conflict'
+}
+
 function resolveAccountsByFy(
   filings: NormalisedFiling[],
-): { accounts: NormalisedFiling[]; issues: Issue[] } {
+): { accounts: NormalisedFiling[]; issues: Issue[]; pendingRevisions: PendingRevision[] } {
   const groups = new Map<string, NormalisedFiling[]>()
   for (const filing of filings) {
     if (!isAccountsFiling(filing) || !filing.financialYear) continue
@@ -99,6 +108,7 @@ function resolveAccountsByFy(
 
   const accounts: NormalisedFiling[] = []
   const issues: Issue[] = []
+  const pendingRevisions: PendingRevision[] = []
 
   for (const [fy, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     if (group.length === 1) {
@@ -106,47 +116,107 @@ function resolveAccountsByFy(
       continue
     }
 
-    const revised = group.filter((f) => /revised/i.test(f.note ?? ''))
+    const revised = group.filter((f) => hasRevisionNote(f.note))
     let winner: NormalisedFiling
     if (revised.length === 1) {
       winner = revised[0]
-      const originals = group.filter((f) => f.id !== winner.id)
-      const deltas: string[] = []
-      for (const original of originals) {
-        if (original.revenueLakh !== null && winner.revenueLakh !== null) {
-          deltas.push(
-            `${formatSignedLakh(winner.revenueLakh - original.revenueLakh)} revenue`,
-          )
-        }
-        if (original.profitLakh !== null && winner.profitLakh !== null) {
-          deltas.push(
-            `${formatSignedLakh(winner.profitLakh - original.profitLakh)} profit`,
-          )
-        }
-      }
+      const originals = group.filter((f) => f.uid !== winner.uid)
+      const issueId = `revision-${fy}`
       issues.push({
-        id: `revision-${fy}`,
+        id: issueId,
         severity: 'medium',
         fy,
         filingIds: group.map((f) => f.id),
         message: `FY ${fy} was filed twice: ${originals.map((f) => f.id).join(', ')} and revised ${winner.id}.`,
-        handling: `Used the revised ${winner.id} (${formatLakh(winner.revenueLakh)} revenue, ${formatLakh(winner.profitLakh)} profit); the earlier filing is not counted${deltas.length ? ` — change: ${deltas.join(', ')}` : ''}.`,
+        handling: '',
+      })
+      pendingRevisions.push({
+        issueId,
+        fy,
+        winnerUid: winner.uid,
+        loserUids: originals.map((f) => f.uid),
+        mode: 'single-revised',
+      })
+    } else if (revised.length >= 2) {
+      winner = [...revised].sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))[revised.length - 1]
+      const others = group.filter((f) => f.uid !== winner.uid)
+      const issueId = `revision-${fy}`
+      issues.push({
+        id: issueId,
+        severity: 'medium',
+        fy,
+        filingIds: group.map((f) => f.id),
+        message: `FY ${fy} has ${group.length} accounts filings with more than one marked Revised (${revised.map((f) => f.id).join(', ')}) — used the latest filed (${winner.id}).`,
+        handling: '',
+      })
+      pendingRevisions.push({
+        issueId,
+        fy,
+        winnerUid: winner.uid,
+        loserUids: others.map((f) => f.uid),
+        mode: 'multi-revised',
       })
     } else {
-      winner = [...group].sort((a, b) => a.filed.localeCompare(b.filed))[group.length - 1]
+      winner = [...group].sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))[group.length - 1]
+      const others = group.filter((f) => f.uid !== winner.uid)
+      const issueId = `conflict-${fy}`
       issues.push({
-        id: `conflict-${fy}`,
+        id: issueId,
         severity: 'high',
         fy,
         filingIds: group.map((f) => f.id),
         message: `FY ${fy} has ${group.length} different accounts filings (${group.map((f) => f.id).join(', ')}) with no "Revised" note.`,
-        handling: `Used the latest filed (${winner.id}), but this year's figures are uncertain.`,
+        handling: '',
+      })
+      pendingRevisions.push({
+        issueId,
+        fy,
+        winnerUid: winner.uid,
+        loserUids: others.map((f) => f.uid),
+        mode: 'conflict',
       })
     }
     accounts.push(winner)
   }
 
-  return { accounts, issues }
+  return { accounts, issues, pendingRevisions }
+}
+
+function finalizeRevisionIssues(
+  issues: Issue[],
+  pendingRevisions: PendingRevision[],
+  allFilings: NormalisedFiling[],
+  finalAccounts: NormalisedFiling[],
+): void {
+  const byUid = new Map<string, NormalisedFiling>(allFilings.map((f) => [f.uid, f]))
+  const finalByUid = new Map<string, NormalisedFiling>(finalAccounts.map((f) => [f.uid, f]))
+
+  for (const rev of pendingRevisions) {
+    const issue = issues.find((i) => i.id === rev.issueId)
+    const winner = finalByUid.get(rev.winnerUid) ?? byUid.get(rev.winnerUid)
+    if (!issue || !winner) continue
+
+    const losers = rev.loserUids
+      .map((uid) => finalByUid.get(uid) ?? byUid.get(uid))
+      .filter((f): f is NormalisedFiling => Boolean(f))
+
+    if (rev.mode === 'single-revised') {
+      const deltas: string[] = []
+      for (const original of losers) {
+        if (original.revenueLakh !== null && winner.revenueLakh !== null) {
+          deltas.push(`${formatSignedLakh(winner.revenueLakh - original.revenueLakh)} revenue`)
+        }
+        if (original.profitLakh !== null && winner.profitLakh !== null) {
+          deltas.push(`${formatSignedLakh(winner.profitLakh - original.profitLakh)} profit`)
+        }
+      }
+      issue.handling = `Used the revised ${winner.id} (${formatLakh(winner.revenueLakh)} revenue, ${formatLakh(winner.profitLakh)} profit); the earlier filing is not counted${deltas.length ? ` — change: ${deltas.join(', ')}` : ''}.`
+    } else if (rev.mode === 'multi-revised') {
+      issue.handling = `Used the latest revised ${winner.id} (${formatLakh(winner.revenueLakh)} revenue, ${formatLakh(winner.profitLakh)} profit). Confirm against MCA records.`
+    } else {
+      issue.handling = `Used the latest filed (${winner.id}: ${formatLakh(winner.revenueLakh)} revenue, ${formatLakh(winner.profitLakh)} profit), but this year's figures are uncertain.`
+    }
+  }
 }
 
 function correctUnitOutliers(
@@ -172,6 +242,20 @@ function correctUnitOutliers(
     ) {
       continue
     }
+
+    const highNeighbour = Math.max(prev.revenueLakh, next.revenueLakh)
+    if (candidate.revenueLakh > highNeighbour * OUTLIER_RATIO) {
+      issues.push({
+        id: `suspected-unit-${candidate.uid}`,
+        severity: 'high',
+        fy: candidate.financialYear,
+        filingIds: [candidate.id],
+        message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueLakh)}, which is over ${OUTLIER_RATIO}× larger than neighbouring account years.`,
+        handling: `Suspected unit mismatch on ${candidate.id} (${formatLakh(candidate.revenueLakh)} vs neighbouring years) — NOT auto-corrected; check the PDF before relying on this year's change %.`,
+      })
+      continue
+    }
+
     if (
       candidate.revenueLakh >= prev.revenueLakh / OUTLIER_RATIO ||
       candidate.revenueLakh >= next.revenueLakh / OUTLIER_RATIO
@@ -191,7 +275,17 @@ function correctUnitOutliers(
       )
     })
 
-    if (fits.length !== 1) continue
+    if (fits.length !== 1) {
+      issues.push({
+        id: `suspected-unit-${candidate.uid}`,
+        severity: 'high',
+        fy: candidate.financialYear,
+        filingIds: [candidate.id],
+        message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueLakh)}, over ${OUTLIER_RATIO}× smaller than neighbouring account years, with no unique unit fit.`,
+        handling: `Suspected unit mismatch on ${candidate.id} (${formatLakh(candidate.revenueLakh)} vs neighbouring years) — NOT auto-corrected; check the PDF before relying on this year's change %.`,
+      })
+      continue
+    }
     const toUnit = fits[0]
     const correctedRevenueLakh = convertToLakh(candidate.revenueRaw, toUnit)!
     const correctedProfitLakh =
@@ -204,7 +298,7 @@ function correctUnitOutliers(
       profitLakh: correctedProfitLakh,
     }
     sorted[i] = corrected
-    corrections.set(candidate.id, {
+    corrections.set(candidate.uid, {
       fromUnit: candidate.unit ?? 'unknown',
       toUnit,
       filedRevenue: candidate.revenueRaw,
@@ -216,13 +310,41 @@ function correctUnitOutliers(
     })
 
     issues.push({
-      id: `unit-outlier-${candidate.id}`,
+      id: `unit-outlier-${candidate.uid}`,
       severity: 'high',
       fy: candidate.financialYear,
       filingIds: [candidate.id],
       message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueRaw, 2)} as "${candidate.unit}", but the neighbouring account years are ${formatLakh(prev.revenueLakh)} (FY ${prev.financialYear}) and ${formatLakh(next.revenueLakh)} (FY ${next.financialYear}) — over ${OUTLIER_RATIO}× larger.`,
       handling: `Read as "${toUnit}" (${formatLakh(correctedRevenueLakh)} revenue, ${formatLakh(correctedProfitLakh)} profit) using a general unit-outlier rule. Marked on the chart and in the table; the figures as filed are still shown.`,
     })
+  }
+
+  // Interim P1.9 guard: warn (without mutating) on endpoint unit anomalies
+  if (sorted.length >= 2) {
+    const endpoints = [0, sorted.length - 1]
+    for (const idx of endpoints) {
+      const candidate = sorted[idx]
+      if (candidate.revenueLakh === null || candidate.revenueLakh <= 0) continue
+      const neighbour = sorted
+        .filter((_, j) => j !== idx)
+        .sort((a, b) => Math.abs(sorted.indexOf(a) - idx) - Math.abs(sorted.indexOf(b) - idx))
+        .find((n) => n.revenueLakh !== null && n.revenueLakh > 0)
+      if (!neighbour || neighbour.revenueLakh === null) continue
+      const ratio = Math.max(
+        neighbour.revenueLakh / candidate.revenueLakh,
+        candidate.revenueLakh / neighbour.revenueLakh,
+      )
+      if (ratio >= OUTLIER_RATIO) {
+        issues.push({
+          id: `suspected-unit-${candidate.uid}`,
+          severity: 'high',
+          fy: candidate.financialYear,
+          filingIds: [candidate.id],
+          message: `FY ${candidate.financialYear} (${candidate.id}) reports ${formatLakh(candidate.revenueLakh)}, which differs by over ${OUTLIER_RATIO}× from FY ${neighbour.financialYear} (${formatLakh(neighbour.revenueLakh)}).`,
+          handling: `Suspected unit mismatch on ${candidate.id} (${formatLakh(candidate.revenueLakh)} vs neighbouring years) — NOT auto-corrected; check the PDF before relying on this year's change %.`,
+        })
+      }
+    }
   }
 
   return { accounts: sorted, issues, corrections }
@@ -255,36 +377,48 @@ function detectMissingYears(accounts: NormalisedFiling[]): Issue[] {
   return issues
 }
 
-function detectLoanConflicts(filings: NormalisedFiling[]): Issue[] {
+export function detectLoanConflicts(filings: NormalisedFiling[]): Issue[] {
   const issues: Issue[] = []
-  const loans = filings.filter((f) => /loan/i.test(f.form) && f.filed)
-  const registered = loans.filter((f) => /register/i.test(f.form))
-  const repaid = loans.filter((f) => /repaid|repay/i.test(f.form))
+  const { pairs, unmatchedRepayments } = pairLoans(filings)
 
-  for (const payment of repaid) {
-    for (const registration of registered) {
-      const sameLender =
-        typeof payment.fields.lender === 'string' &&
-        typeof registration.fields.lender === 'string' &&
-        payment.fields.lender.toLowerCase() === registration.fields.lender.toLowerCase()
-      if (!sameLender) continue
-      if (payment.filed >= registration.filed) continue
-
-      const amountInr = payment.fields.amount_inr
-      const amount =
-        typeof amountInr === 'number' && Number.isFinite(amountInr)
-          ? ` (₹${(amountInr / 10_000_000).toFixed(1)} crore)`
-          : ''
-      issues.push({
-        id: `loan-conflict-${payment.id}-${registration.id}`,
-        severity: 'high',
-        fy: payment.financialYear,
-        filingIds: [registration.id, payment.id],
-        message: `${payment.id} ("Loan repaid", ${payment.filed}) is dated before ${registration.id} ("Loan registered", ${registration.filed}) for the same loan from ${String(payment.fields.lender)}${amount}.`,
-        handling: 'Both dates kept exactly as filed; we do not claim when the loan was repaid.',
-      })
-    }
+  for (const pair of pairs) {
+    if (!pair.conflict || !pair.repayment) continue
+    const reg = pair.registration
+    const rep = pair.repayment
+    const amountInr =
+      typeof rep.fields.amount_inr === 'number' && Number.isFinite(rep.fields.amount_inr)
+        ? rep.fields.amount_inr
+        : typeof reg.fields.amount_inr === 'number' && Number.isFinite(reg.fields.amount_inr)
+          ? reg.fields.amount_inr
+          : null
+    const lender =
+      typeof rep.fields.lender === 'string' && rep.fields.lender.trim()
+        ? rep.fields.lender.trim()
+        : typeof reg.fields.lender === 'string' && reg.fields.lender.trim()
+          ? reg.fields.lender.trim()
+          : 'lender not stated'
+    const amountText = amountInr !== null ? ` (${formatInrCompact(amountInr)})` : ''
+    issues.push({
+      id: `loan-conflict-${reg.uid}-${rep.uid}`,
+      severity: 'high',
+      fy: rep.financialYear,
+      filingIds: [reg.id, rep.id],
+      message: `${rep.id} (loan repayment${amountText}, ${lender}) is dated ${formatShortDate(rep.filed)} — before ${reg.id} (loan registered ${formatShortDate(reg.filed)}) for the same lender and amount.`,
+      handling: 'Both dates kept exactly as filed; we do not claim when the loan was repaid. Check charge creation (CHG-1) and satisfaction (CHG-4) dates on MCA.',
+    })
   }
+
+  if (unmatchedRepayments.length > 0) {
+    issues.push({
+      id: 'loan-orphan-repayment',
+      severity: 'medium',
+      fy: unmatchedRepayments[0].financialYear,
+      filingIds: unmatchedRepayments.map((r) => r.id),
+      message: `Repayment(s) found (${unmatchedRepayments.map((r) => r.id).join(', ')}) without a matching earlier loan registration in this file.`,
+      handling: 'Could be a loan registered before this dataset window or a date/lender mismatch — kept as filed.',
+    })
+  }
+
   return issues
 }
 
@@ -294,12 +428,12 @@ function detectValidationIssues(filings: NormalisedFiling[]): Issue[] {
     if (filing.validationErrors.length === 0) continue
     const serious = /revenue|profit|unit|year|date|form/i.test(filing.validationErrors.join(' '))
     issues.push({
-      id: `validation-${filing.id}-${filing.financialYear ?? 'none'}`,
+      id: `validation-${filing.uid}`,
       severity: serious ? 'medium' : 'low',
       fy: filing.financialYear,
       filingIds: [filing.id],
       message: `Filing ${filing.id}: ${filing.validationErrors.join('; ')}.`,
-      handling: 'Kept as filed; figures that cannot be read safely are left blank rather than treated as zero.',
+      handling: 'Review the listed fields against the original MCA PDF. Nothing is converted to zero to hide a problem; records with an unreadable filing ID, financial year, or filing date are moved to Unplaced records.',
     })
   }
   return issues
@@ -349,7 +483,7 @@ function detectContextIssues(
   }
 
   const accountFys = accounts.map((f) => f.financialYear).filter((fy): fy is string => Boolean(fy))
-  const returns = filings.filter((f) => /annual return/i.test(f.form) && f.financialYear)
+  const returns = filings.filter((f) => f.kind === 'annual-return' && f.financialYear)
   const returnFys = [...new Set(returns.map((f) => f.financialYear!))].sort()
   const withoutReturns = accountFys.filter((fy) => !returnFys.includes(fy)).sort()
   if (returnFys.length > 0 && withoutReturns.length > 0) {
@@ -363,13 +497,27 @@ function detectContextIssues(
     })
   }
 
+  const derivedAccounts = accounts.filter((f) => f.fyDerived)
+  if (derivedAccounts.length > 0) {
+    issues.push({
+      id: 'derived-fy-note',
+      severity: 'medium',
+      fy: derivedAccounts[0].financialYear,
+      filingIds: derivedAccounts.map((f) => f.id),
+      message: `Financial year was missing on ${derivedAccounts.length} accounts filing${derivedAccounts.length === 1 ? '' : 's'} (${derivedAccounts.map((f) => f.id).join(', ')}).`,
+      handling: 'financial_year was missing or unreadable on these accounts filings. FY was estimated from filing date assuming a 31 March year-end (a filing in FY Y is treated as accounts for FY Y−1) — verify against the actual balance sheet.',
+    })
+  }
+
   return issues
 }
 
 export function resolveFilings(filings: NormalisedFiling[]): Resolution {
   const { unique, issues: duplicateIssues } = dedupeById(filings)
-  const { accounts: rawAccounts, issues: revisionIssues } = resolveAccountsByFy(unique)
+  const { accounts: rawAccounts, issues: revisionIssues, pendingRevisions } = resolveAccountsByFy(unique)
   const { accounts, issues: outlierIssues, corrections } = correctUnitOutliers(rawAccounts)
+
+  finalizeRevisionIssues(revisionIssues, pendingRevisions, unique, accounts)
 
   const issues = [
     ...duplicateIssues,

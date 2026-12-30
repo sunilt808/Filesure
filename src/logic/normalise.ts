@@ -1,9 +1,42 @@
 import { isRecord } from './parse'
-import type { DateFormat, InvalidRecord, NormalisedFiling, RawRecord } from './types'
+import type { DateFormat, FormKind, InvalidRecord, NormalisedFiling, RawRecord } from './types'
 
 export const KNOWN_UNITS = ['rupees', 'lakh', 'lakhs', 'crore', 'crores'] as const
 
 export const CANONICAL_UNITS = ['rupees', 'lakhs', 'crores'] as const
+
+export function classifyForm(form: string): FormKind {
+  const s = form.trim().toLowerCase()
+  if (/^aoc[-\s]?4\b/.test(s) || (s.includes('account') && !s.includes('non-account'))) {
+    return 'accounts'
+  }
+  if (/^mgt[-\s]?7a?\b/.test(s) || s.includes('annual return')) {
+    return 'annual-return'
+  }
+  if (/^chg[-\s]?4\b/.test(s) || (s.includes('loan') && /(repaid|repayment|closed|satisf|paid)/.test(s))) {
+    return 'loan-repaid'
+  }
+  if (/^chg[-\s]?1\b/.test(s) || (s.includes('loan') && /(register|creat|avail|taken|sanction)/.test(s))) {
+    return 'loan-registered'
+  }
+  if (s.includes('incorporat')) {
+    return 'incorporation'
+  }
+  if (s.includes('allot') || /^pas[-\s]?3\b/.test(s)) {
+    return 'share-allotment'
+  }
+  if (s.includes('director') && /(left|resign|cess|retire)/.test(s)) {
+    return 'director-left'
+  }
+  if (s.includes('director') && /(join|appoint)/.test(s)) {
+    return 'director-joined'
+  }
+  return 'other'
+}
+
+export function isAccountsFiling(filing: { kind: FormKind }): boolean {
+  return filing.kind === 'accounts'
+}
 
 export function parseFilingDate(value: unknown): { iso: string; format: DateFormat } | null {
   if (typeof value !== 'string') return null
@@ -56,13 +89,41 @@ export function deriveFinancialYear(isoDate: string): string | null {
   return `${start}-${String(end).padStart(2, '0')}`
 }
 
+export function deriveAccountsFinancialYear(isoDate: string): string | null {
+  const parsed = parseFilingDate(isoDate)
+  if (!parsed) return null
+  const year = Number(parsed.iso.slice(0, 4))
+  const month = Number(parsed.iso.slice(5, 7))
+  const start = month >= 4 ? year - 1 : year - 2
+  const end = (start + 1) % 100
+  return `${start}-${String(end).padStart(2, '0')}`
+}
+
+export function normalizeFinancialYear(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const shortMatch = /^(\d{4})-(\d{2})$/.exec(trimmed)
+  if (shortMatch) {
+    const start = Number(shortMatch[1])
+    const end = Number(shortMatch[2])
+    return end === (start + 1) % 100 ? trimmed : null
+  }
+
+  const longMatch = /^(\d{4})-(\d{4})$/.exec(trimmed)
+  if (longMatch) {
+    const start = Number(longMatch[1])
+    const end = Number(longMatch[2])
+    if (end === start + 1) {
+      return `${start}-${String(end % 100).padStart(2, '0')}`
+    }
+  }
+  return null
+}
+
 export function isValidFinancialYear(value: unknown): value is string {
-  if (typeof value !== 'string') return false
-  const match = /^(\d{4})-(\d{2})$/.exec(value.trim())
-  if (!match) return false
-  const start = Number(match[1])
-  const end = Number(match[2])
-  return end === (start + 1) % 100
+  return normalizeFinancialYear(value) !== null
 }
 
 export function convertToLakh(value: number, unit: string): number | null {
@@ -94,6 +155,7 @@ export function normaliseRecord(
   raw: RawRecord,
   index: number,
 ): { filing: NormalisedFiling | null; invalid: InvalidRecord | null } {
+  const uid = `r${index}`
   const reasons: string[] = []
   const id =
     typeof raw.id === 'string' || typeof raw.id === 'number'
@@ -106,6 +168,7 @@ export function normaliseRecord(
       ? raw.form.trim()
       : 'Unknown form'
   if (form === 'Unknown form') reasons.push('unknown form')
+  const kind = classifyForm(form)
 
   const filedRaw = typeof raw.filed === 'string' ? raw.filed.trim() : ''
   const parsedDate = parseFilingDate(filedRaw)
@@ -114,27 +177,36 @@ export function normaliseRecord(
   let financialYear: string | null = null
   let fyDerived = false
   const fyField = raw.financial_year
-  if (fyField === null || fyField === undefined || fyField === '') {
+  const isEmptyFy =
+    fyField === null ||
+    fyField === undefined ||
+    (typeof fyField === 'string' && fyField.trim() === '')
+  const normalizedFy = normalizeFinancialYear(fyField)
+
+  if (isEmptyFy) {
     if (parsedDate) {
-      financialYear = deriveFinancialYear(parsedDate.iso)
+      financialYear =
+        kind === 'accounts'
+          ? deriveAccountsFinancialYear(parsedDate.iso)
+          : deriveFinancialYear(parsedDate.iso)
       fyDerived = true
     } else {
       reasons.push('financial year cannot be derived without a valid date')
     }
-  } else if (isValidFinancialYear(fyField)) {
-    financialYear = fyField.trim()
+  } else if (normalizedFy) {
+    financialYear = normalizedFy
   } else {
     reasons.push(`unrecognised financial year "${String(fyField)}"`)
   }
 
-  if (reasons.length > 0 && (!id || !financialYear)) {
+  if (!id || !financialYear || !parsedDate) {
     return {
       filing: null,
-      invalid: { index, id: id || `row ${index + 1}`, reasons, fields: raw },
+      invalid: { uid, index, id: id || `row ${index + 1}`, reasons, fields: raw },
     }
   }
 
-  const isAccounts = form.toLowerCase().includes('account')
+  const isAccounts = kind === 'accounts'
   const unit =
     typeof raw.unit === 'string' && raw.unit.trim() ? raw.unit.trim().toLowerCase() : null
   const revenue = isAccounts ? readNumeric(raw.revenue) : { raw: null, error: null }
@@ -164,11 +236,13 @@ export function normaliseRecord(
 
   return {
     filing: {
+      uid,
       id,
       form,
-      filed: parsedDate ? parsedDate.iso : '',
+      kind,
+      filed: parsedDate.iso,
       filedRaw,
-      dateFormat: parsedDate ? parsedDate.format : null,
+      dateFormat: parsedDate.format,
       financialYear,
       fyDerived,
       unit,
@@ -197,6 +271,7 @@ export function normaliseFilings(records: unknown[]): NormalisedResult {
   records.forEach((record, index) => {
     if (!isRecord(record)) {
       invalidRecords.push({
+        uid: `r${index}`,
         index,
         id: `row ${index + 1}`,
         reasons: ['record is not a JSON object'],

@@ -3,14 +3,24 @@ import type { Story } from '../logic/types'
 
 interface SummaryProps {
   story: Story
+  isCustom: boolean
   onDownload: () => void
 }
 
-export function Summary({ story, onDownload }: SummaryProps) {
+export function Summary({ story, isCustom, onDownload }: SummaryProps) {
   const { summary } = story
   const latestProfitIsLoss =
     summary.latestProfitLakh !== null && summary.latestProfitLakh < 0
   const yearCount = summary.yearCount
+  const fallbackNote = isCustom
+    ? 'Figures from your uploaded JSON (not independently verified).'
+    : 'Made-up company and figures for this project.'
+  const spanLabel =
+    summary.firstFy && summary.lastFy
+      ? summary.firstFy === summary.lastFy
+        ? `FY ${summary.firstFy} (1 financial year)`
+        : `FY ${summary.firstFy} to FY ${summary.lastFy} (${yearCount} financial years)`
+      : null
 
   return (
     <header className="space-y-6">
@@ -23,13 +33,8 @@ export function Summary({ story, onDownload }: SummaryProps) {
             {story.company}
           </h1>
           <p className="text-sm text-muted">
-            {story.note ?? 'Made-up company and figures for this project.'}
-            {summary.firstFy && (
-              <>
-                {' '}
-                · FY {summary.firstFy} to FY {summary.lastFy} ({yearCount} financial years)
-              </>
-            )}
+            {story.note ?? fallbackNote}
+            {spanLabel && <> · {spanLabel}</>}
           </p>
         </div>
         <button
@@ -111,7 +116,7 @@ export function Summary({ story, onDownload }: SummaryProps) {
               {summary.issueCount}
             </dd>
             <dd className="text-xs text-muted">
-              {story.issues.filter((i) => i.severity === 'high').length} high priority
+              {summary.highIssueCount} high priority
             </dd>
           </div>
         </dl>

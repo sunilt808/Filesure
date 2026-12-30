@@ -27,10 +27,11 @@ export function parseFilingsInput(text: string): ParseResult {
     }
   }
 
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    if (Array.isArray(value) && value.length === 0) {
-      return { payload: { filings: [] }, errors: [] }
-    }
+  if (Array.isArray(value)) {
+    return { payload: { filings: value }, errors: [] }
+  }
+
+  if (value === null || typeof value !== 'object') {
     return {
       payload: null,
       errors: ['Expected a JSON object with a "filings" list.'],
@@ -39,7 +40,16 @@ export function parseFilingsInput(text: string): ParseResult {
 
   const obj = value as FilingPayload
   if (obj.filings === undefined) {
-    return { payload: { ...obj, filings: [] }, errors: [] }
+    if (Array.isArray((obj as Record<string, unknown>).filing)) {
+      return {
+        payload: null,
+        errors: ['No "filings" list found in this JSON. Did you mean "filings" (plural)?'],
+      }
+    }
+    return {
+      payload: null,
+      errors: ['No "filings" list found in this JSON. Expected { "company": ..., "filings": [...] }.'],
+    }
   }
   if (!Array.isArray(obj.filings)) {
     return {

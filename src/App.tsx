@@ -60,36 +60,38 @@ export default function App() {
             <span className="text-sm font-semibold tracking-tight text-ink">FileSure</span>
             <span className="hidden text-xs text-muted sm:inline">· Company Story</span>
           </div>
-          {story.hasFilings && (
-            <div className="flex items-center gap-4 text-xs font-medium text-muted">
-              <a href="#story-heading" className="hidden hover:text-accent sm:inline">
-                Summary
-              </a>
-              <a href="#charts-heading" className="hidden hover:text-accent sm:inline">
-                Financials
-              </a>
-              <a href="#timeline-heading" className="hidden hover:text-accent sm:inline">
-                Timeline
-              </a>
-              <a href="#issues" className="hidden hover:text-accent sm:inline">
-                Data audit
-              </a>
-              <button
-                type="button"
-                onClick={() => downloadJson(rawText)}
-                className="min-h-[36px] rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
-              >
-                Download JSON
-              </button>
-            </div>
-          )}
+          <div className="flex items-center gap-2 text-xs font-medium text-muted sm:gap-4">
+            {story.hasFilings && (
+              <>
+                <a href="#story-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
+                  Summary
+                </a>
+                <a href="#charts-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
+                  Financials
+                </a>
+                <a href="#timeline-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
+                  Timeline
+                </a>
+                <a href="#issues" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
+                  Data audit
+                </a>
+                <button
+                  type="button"
+                  onClick={() => downloadJson(rawText)}
+                  className="min-h-[44px] rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
+                >
+                  Download JSON
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </nav>
 
       <main className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
         {story.hasFilings ? (
           <>
-            <Summary story={story} onDownload={() => downloadJson(rawText)} />
+            <Summary story={story} isCustom={isCustom} onDownload={() => downloadJson(rawText)} />
             <Charts story={story} />
             <Timeline story={story} />
             <Issues issues={story.issues} invalidRecords={story.invalidRecords} />
@@ -113,7 +115,14 @@ export default function App() {
           </section>
         )}
 
-        <LoadData error={error} isCustom={isCustom} onLoad={handleLoad} onReset={handleReset} />
+        <LoadData
+          error={error}
+          clearError={() => setError(null)}
+          isCustom={isCustom}
+          showReset={story.hasFilings}
+          onLoad={handleLoad}
+          onReset={handleReset}
+        />
 
         <footer className="border-t border-line pt-4 text-xs text-muted">
           All figures are shown in ₹ lakh. Nothing leaves your browser.

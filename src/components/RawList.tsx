@@ -44,7 +44,7 @@ export function RawList({ story }: RawListProps) {
             <>
               <ol className="space-y-3">
                 {visible.map((filing) => (
-                  <RawCard key={`${filing.id}-${filing.filedRaw}-${filing.inputOrder}`} filing={filing} />
+                  <RawCard key={filing.uid} filing={filing} />
                 ))}
               </ol>
               {pages > 1 && (
@@ -80,7 +80,7 @@ export function RawList({ story }: RawListProps) {
               </h3>
               <ol className="space-y-3">
                 {story.invalidRecords.map((record) => (
-                  <InvalidCard key={`${record.index}-${record.id}`} record={record} />
+                  <InvalidCard key={record.uid} record={record} />
                 ))}
               </ol>
             </div>
@@ -94,10 +94,10 @@ export function RawList({ story }: RawListProps) {
 function RawCard({ filing }: { filing: NormalisedFiling }) {
   const extras = Object.entries(filing.fields).filter(([key]) => !skipKeys.has(key))
   return (
-    <li className="rounded-xl bg-paper p-3 text-sm">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-semibold text-accent">{filing.id}</span>
-        <span className="font-medium">{filing.form}</span>
+    <li className="min-w-0 rounded-xl bg-paper p-3 text-sm">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+        <span className="min-w-0 break-all font-semibold text-accent">{filing.id}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere] font-medium">{filing.form}</span>
         <span className="text-xs text-muted">Filed {filing.filedRaw || 'date unknown'}</span>
         {filing.financialYear && (
           <span className="text-xs text-muted">
@@ -107,7 +107,7 @@ function RawCard({ filing }: { filing: NormalisedFiling }) {
         )}
       </div>
       {(filing.revenueRaw !== null || filing.profitRaw !== null || filing.unit) && (
-        <p className="tabular mt-1 break-words text-xs text-muted">
+        <p className="tabular mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-muted">
           As filed: unit &quot;{filing.unit ?? 'none'}&quot;
           {filing.revenueRaw !== null && ` · revenue ${formatRawValue(filing.revenueRaw)}`}
           {filing.profitRaw !== null && ` · profit ${formatRawValue(filing.profitRaw)}`}
@@ -115,15 +115,17 @@ function RawCard({ filing }: { filing: NormalisedFiling }) {
         </p>
       )}
       {filing.note && (
-        <p className="mt-1 text-xs text-muted">Note: {formatRawValue(filing.note)}</p>
+        <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-muted">
+          Note: {formatRawValue(filing.note)}
+        </p>
       )}
       {extras.length > 0 && (
-        <p className="mt-1 break-words text-xs text-muted">
+        <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-muted">
           {extras.map(([key, value]) => `${key}: ${formatRawValue(value)}`).join(' · ')}
         </p>
       )}
       {filing.validationErrors.length > 0 && (
-        <p className="mt-2 rounded-lg bg-lossSoft px-2 py-1 text-xs font-medium text-loss">
+        <p className="mt-2 min-w-0 [overflow-wrap:anywhere] rounded-lg bg-lossSoft px-2 py-1 text-xs font-medium text-loss">
           Flagged: {filing.validationErrors.join('; ')}
         </p>
       )}
@@ -133,10 +135,14 @@ function RawCard({ filing }: { filing: NormalisedFiling }) {
 
 function InvalidCard({ record }: { record: InvalidRecord }) {
   return (
-    <li className="rounded-xl bg-lossSoft p-3 text-sm">
-      <p className="font-medium text-loss">{record.id} — row {record.index + 1}</p>
-      <p className="mt-1 text-xs text-loss">{record.reasons.join('; ')}</p>
-      <p className="mt-1 break-all text-xs text-muted">
+    <li className="min-w-0 rounded-xl bg-lossSoft p-3 text-sm">
+      <p className="min-w-0 break-all font-medium text-loss">
+        {record.id} — row {record.index + 1}
+      </p>
+      <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-loss">
+        {record.reasons.join('; ')}
+      </p>
+      <p className="mt-1 min-w-0 break-all text-xs text-muted">
         {Object.entries(record.fields)
           .map(([key, value]) => `${key}: ${formatRawValue(value)}`)
           .join(' · ')}

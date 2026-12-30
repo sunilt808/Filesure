@@ -29,6 +29,10 @@ function fyRange(first: string, last: string): string[] {
   return fys
 }
 
+function plural(n: number, singular: string, pluralForm: string): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`
+}
+
 function buildSummary(
   years: YearRow[],
   issues: Issue[],
@@ -43,7 +47,14 @@ function buildSummary(
     .map((r) => r.fy)
   const missingYears = years.filter((r) => r.status === 'missing').map((r) => r.fy)
   const highIssues = issues.filter((i) => i.severity === 'high')
-  const correctedYears = years.filter((r) => r.correction !== null)
+
+  const incorporation = events.find((e) => e.kind === 'incorporation')
+  const isPartYear =
+    Boolean(incorporation) &&
+    Boolean(first) &&
+    incorporation!.financialYear === first!.fy &&
+    Number(incorporation!.filed.slice(5, 7)) > 4
+  const partYearFy = isPartYear && first ? first.fy : null
 
   const sentences: string[] = []
   if (!latest) {
@@ -56,17 +67,15 @@ function buildSummary(
           ? `Started in FY ${first.fy} with a ${formatLakh(Math.abs(first.profitLakh))} loss`
           : `Started in FY ${first.fy} with ${formatLakh(first.profitLakh)} profit`
       : 'The company filed accounts'
-    const incorporation = events.find((e) => /incorporat/i.test(e.form))
     const partYearNote =
-      incorporation &&
-      first &&
-      incorporation.financialYear === first.fy &&
-      Number(incorporation.filed.slice(5, 7)) > 4
+      isPartYear && incorporation
         ? ` (a part year: incorporated on ${formatShortDate(incorporation.filed)})`
         : ''
-    sentences.push(
-      `${opening}${partYearNote}; revenue reached ${formatLakh(latest.revenueLakh)} in FY ${latest.fy}.`,
-    )
+    const closing =
+      latest.revenueLakh !== null
+        ? `; revenue reached ${formatLakh(latest.revenueLakh)} in FY ${latest.fy}.`
+        : `. Latest reported figures are for FY ${latest.fy}, but revenue is not stated for that year.`
+    sentences.push(`${opening}${partYearNote}${closing}`)
 
     sentences.push(
       lossYears.length > 0
@@ -85,55 +94,61 @@ function buildSummary(
       (best, c) => (!best || c.yoy < best.yoy ? c : best),
       null,
     )
-    const growthParts: string[] = []
-    if (biggestJump) {
-      growthParts.push(`revenue jumped ${formatPct(biggestJump.yoy)} in FY ${biggestJump.fy}`)
-    }
-    if (biggestDrop && biggestDrop.yoy < 0) {
-      growthParts.push(`fell ${formatPct(Math.abs(biggestDrop.yoy))} in FY ${biggestDrop.fy}`)
-    }
-    if (growthParts.length > 0) {
-      sentences.push(`Growth was uneven: ${growthParts.join(' and ')}.`)
+    const hasNegativeYoy = changes.some((c) => c.yoy < -5)
+    const hasPositiveYoy = changes.some((c) => c.yoy > 20)
+    const jumpOffPartYear =
+      biggestJump && partYearFy && biggestJump.fy === nextFy(partYearFy)
+        ? ` (FY ${partYearFy} was a part year, so this jump is against a part-year base)`
+        : ''
+
+    if (hasNegativeYoy && hasPositiveYoy && biggestJump && biggestDrop) {
+      sentences.push(
+        `Growth was uneven: revenue jumped ${formatPct(biggestJump.yoy)} in FY ${biggestJump.fy}${jumpOffPartYear} and fell ${formatPct(Math.abs(biggestDrop.yoy))} in FY ${biggestDrop.fy}.`,
+      )
+    } else if (biggestJump && biggestJump.yoy >= 50) {
+      sentences.push(
+        `Revenue jumped ${formatPct(biggestJump.yoy)} in FY ${biggestJump.fy}${jumpOffPartYear}.`,
+      )
+    } else if (biggestJump && biggestJump.yoy > 0) {
+      sentences.push(
+        `Revenue grew by ${formatPct(biggestJump.yoy)} in FY ${biggestJump.fy}${jumpOffPartYear}.`,
+      )
+    } else if (biggestDrop && biggestDrop.yoy < 0) {
+      sentences.push(
+        `Revenue fell ${formatPct(Math.abs(biggestDrop.yoy))} in FY ${biggestDrop.fy}.`,
+      )
     }
   }
 
-  const flaggedMissingYears = issues
-    .filter((i) => i.id.startsWith('missing-accounts-') && i.fy)
-    .map((i) => i.fy!)
-  const checks: string[] = []
-  if (flaggedMissingYears.length > 0) {
-    checks.push(
-      `${flaggedMissingYears.length} ${flaggedMissingYears.length === 1 ? 'year' : 'years'} of accounts ${flaggedMissingYears.length === 1 ? 'is' : 'are'} missing (FY ${flaggedMissingYears.join(', FY ')})`,
+  const issueCount = issues.length + invalidCount
+  const highIssueCount = highIssues.length + invalidCount
+  const otherCount = issueCount - highIssueCount
+
+  if (issueCount > 0) {
+    const parts: string[] = []
+    if (highIssueCount > 0) {
+      parts.push(plural(highIssueCount, 'high-priority item', 'high-priority items'))
+    }
+    if (otherCount > 0) {
+      parts.push(plural(otherCount, 'other note', 'other notes'))
+    }
+    sentences.push(
+      `${plural(issueCount, 'thing', 'things')} to check in the data: ${parts.join(' and ')}.`,
     )
   }
-  if (correctedYears.length > 0) {
-    checks.push(
-      `${correctedYears.length} ${correctedYears.length === 1 ? "year's unit looks" : "years' units look"} wrong and was corrected`,
-    )
-  }
-  if (highIssues.length > 0) {
-    checks.push(`${highIssues.length} high-priority item${highIssues.length === 1 ? '' : 's'} to check`)
-  }
-  if (invalidCount > 0) {
-    checks.push(`${invalidCount} record${invalidCount === 1 ? '' : 's'} could not be placed`)
-  }
-  const totalChecks = issues.length + invalidCount
-  sentences.push(
-    checks.length > 0
-      ? `${totalChecks} thing${totalChecks === 1 ? '' : 's'} to check in the data: ${checks.join('; ')}.`
-      : `${totalChecks} data note${totalChecks === 1 ? '' : 's'} below.`,
-  )
 
   return {
     firstFy: years[0]?.fy ?? null,
     lastFy: years[years.length - 1]?.fy ?? null,
     latestAccountsFy: latest?.fy ?? null,
+    partYearFy,
     yearCount: years.length,
     latestRevenueLakh: latest?.revenueLakh ?? null,
     latestProfitLakh: latest?.profitLakh ?? null,
     lossYears,
     missingYears,
-    issueCount: totalChecks,
+    issueCount,
+    highIssueCount,
     sentences,
   }
 }
@@ -156,7 +171,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
 
   const eventsByFy = new Map<string, NormalisedFiling[]>()
   for (const filing of filings) {
-    if (!filing.financialYear || /account/i.test(filing.form)) continue
+    if (!filing.financialYear || filing.kind === 'accounts') continue
     const list = eventsByFy.get(filing.financialYear) ?? []
     list.push(filing)
     eventsByFy.set(filing.financialYear, list)
@@ -178,7 +193,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
       revenueLakh !== null && profitLakh !== null && revenueLakh > 0
         ? roundTo((profitLakh / revenueLakh) * 100, 2)
         : null
-    const correction = filing ? (corrections.get(filing.id) ?? null) : null
+    const correction = filing ? (corrections.get(filing.uid) ?? null) : null
     return {
       fy,
       status: filing ? 'accounts' : 'missing',
@@ -239,12 +254,14 @@ export function buildStoryFromText(text: string): Story {
         firstFy: null,
         lastFy: null,
         latestAccountsFy: null,
+        partYearFy: null,
         yearCount: 0,
         latestRevenueLakh: null,
         latestProfitLakh: null,
         lossYears: [],
         missingYears: [],
         issueCount: 0,
+        highIssueCount: 0,
         sentences: [],
       },
       hasFilings: false,
