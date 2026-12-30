@@ -1,0 +1,124 @@
+import { useState } from 'react'
+import sampleFilings from './data/filings.json'
+import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
+import type { Story } from './logic/types'
+import { Charts } from './components/Charts'
+import { Issues } from './components/Issues'
+import { LoadData } from './components/LoadData'
+import { RawList } from './components/RawList'
+import { Summary } from './components/Summary'
+import { Timeline } from './components/Timeline'
+
+const sampleRaw = JSON.stringify(sampleFilings, null, 2) + '\n'
+const sampleStory = buildStoryFromPayload(sampleFilings)
+
+function downloadJson(text: string) {
+  const blob = new Blob([text], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'filings.json'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export default function App() {
+  const [story, setStory] = useState<Story>(sampleStory)
+  const [rawText, setRawText] = useState<string>(sampleRaw)
+  const [error, setError] = useState<string | null>(null)
+  const [isCustom, setIsCustom] = useState(false)
+
+  function handleLoad(text: string) {
+    const next = buildStoryFromText(text)
+    if (next.parseErrors.length > 0) {
+      setError(next.parseErrors[0])
+      return
+    }
+    setError(null)
+    setStory(next)
+    setRawText(text)
+    setIsCustom(true)
+  }
+
+  function handleReset() {
+    setStory(sampleStory)
+    setRawText(sampleRaw)
+    setError(null)
+    setIsCustom(false)
+  }
+
+  return (
+    <div className="min-h-screen bg-paper text-ink">
+      <nav aria-label="Primary" className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
+              FS
+            </span>
+            <span className="text-sm font-semibold tracking-tight text-ink">FileSure</span>
+            <span className="hidden text-xs text-muted sm:inline">· Company Story</span>
+          </div>
+          {story.hasFilings && (
+            <div className="flex items-center gap-4 text-xs font-medium text-muted">
+              <a href="#story-heading" className="hidden hover:text-accent sm:inline">
+                Summary
+              </a>
+              <a href="#charts-heading" className="hidden hover:text-accent sm:inline">
+                Financials
+              </a>
+              <a href="#timeline-heading" className="hidden hover:text-accent sm:inline">
+                Timeline
+              </a>
+              <a href="#issues" className="hidden hover:text-accent sm:inline">
+                Data audit
+              </a>
+              <button
+                type="button"
+                onClick={() => downloadJson(rawText)}
+                className="min-h-[36px] rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
+              >
+                Download JSON
+              </button>
+            </div>
+          )}
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
+        {story.hasFilings ? (
+          <>
+            <Summary story={story} onDownload={() => downloadJson(rawText)} />
+            <Charts story={story} />
+            <Timeline story={story} />
+            <Issues issues={story.issues} invalidRecords={story.invalidRecords} />
+            <RawList story={story} />
+          </>
+        ) : (
+          <section className="rounded-2xl border border-line bg-white p-6 text-center shadow-sm">
+            <h1 className="text-2xl font-semibold">No filings found</h1>
+            <p className="mt-2 text-sm text-muted">
+              Load a file or go back to the sample to see a company&apos;s story.
+            </p>
+            {isCustom && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="mt-4 min-h-[44px] rounded-lg bg-accent px-4 text-sm font-medium text-white transition-opacity hover:opacity-90"
+              >
+                Back to the sample
+              </button>
+            )}
+          </section>
+        )}
+
+        <LoadData error={error} isCustom={isCustom} onLoad={handleLoad} onReset={handleReset} />
+
+        <footer className="border-t border-line pt-4 text-xs text-muted">
+          All figures are shown in ₹ lakh. Nothing leaves your browser.
+        </footer>
+      </main>
+    </div>
+  )
+}

@@ -1,0 +1,151 @@
+import { formatLakh, formatPct } from '../logic/format'
+import type { Issue, Story, YearRow } from '../logic/types'
+import { describeEvent, issueBadge } from '../logic/view'
+
+interface TimelineProps {
+  story: Story
+}
+
+export function Timeline({ story }: TimelineProps) {
+  const issuesById = new Map<string, Issue>(story.issues.map((i) => [i.id, i]))
+  const loanConflicts = story.issues.filter((i) => i.id.startsWith('loan-conflict-'))
+  const doubtfulFilingIds = new Set(loanConflicts.flatMap((i) => i.filingIds))
+
+  return (
+    <section aria-labelledby="timeline-heading" className="space-y-4">
+      <div>
+        <h2 id="timeline-heading" className="scroll-mt-20 text-lg font-semibold">
+          Year by year
+        </h2>
+        <p className="text-sm text-muted">
+          Accounts and company events together, in FY order (April to March).
+        </p>
+      </div>
+
+      <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:pl-6">
+        {story.years.map((row, index) => (
+          <TimelineCard
+            key={row.fy}
+            row={row}
+            previousStatus={index > 0 ? story.years[index - 1].status : null}
+            issuesById={issuesById}
+            doubtfulFilingIds={doubtfulFilingIds}
+          />
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function TimelineCard({
+  row,
+  previousStatus,
+  issuesById,
+  doubtfulFilingIds,
+}: {
+  row: YearRow
+  previousStatus: YearRow['status'] | null
+  issuesById: Map<string, Issue>
+  doubtfulFilingIds: Set<string>
+}) {
+  const badIssues = row.issueIds
+    .map((id) => issuesById.get(id))
+    .filter((i): i is Issue => Boolean(i))
+
+  const hasHighIssue = badIssues.some((i) => i.severity === 'high')
+
+  return (
+    <li className="relative rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
+      <span
+        aria-hidden="true"
+        className={`absolute -left-[27px] top-6 h-3 w-3 rounded-full border-2 sm:-left-[31px] ${
+          row.status === 'missing'
+            ? 'border-loss bg-white'
+            : hasHighIssue
+              ? 'border-loss bg-lossSoft'
+              : 'border-accent bg-accent'
+        }`}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-semibold">FY {row.fy}</h3>
+        {badIssues.map((issue) => (
+          <a
+            key={issue.id}
+            href={`#issue-${issue.id}`}
+            className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 sm:min-h-[32px] ${
+              issue.severity === 'high'
+                ? 'bg-lossSoft text-loss'
+                : issue.severity === 'medium'
+                  ? 'bg-accentSoft text-accent'
+                  : 'bg-paper text-muted'
+            }`}
+          >
+            {issueBadge(issue)}
+          </a>
+        ))}
+      </div>
+
+      {row.status === 'accounts' ? (
+        <div className="mt-4 space-y-3">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl bg-paper px-3 py-2">
+              <dt className="text-xs text-muted">Revenue</dt>
+              <dd className="tabular text-base font-semibold">{formatLakh(row.revenueLakh)}</dd>
+            </div>
+            <div className="rounded-xl bg-paper px-3 py-2">
+              <dt className="text-xs text-muted">Profit</dt>
+              <dd
+                className={`tabular text-base font-semibold ${
+                  row.profitLakh !== null && row.profitLakh < 0 ? 'text-loss' : ''
+                }`}
+              >
+                {formatLakh(row.profitLakh)}
+                {row.profitLakh !== null && row.profitLakh < 0 && (
+                  <span className="ml-1 text-xs font-medium">loss</span>
+                )}
+              </dd>
+            </div>
+            <div className="rounded-xl bg-paper px-3 py-2">
+              <dt className="text-xs text-muted">Margin</dt>
+              <dd className="tabular text-base font-semibold">{formatPct(row.marginPct, 2)}</dd>
+            </div>
+          </dl>
+          <p className="text-xs text-muted">
+            Filing {row.filingId}
+            {row.correction && (
+              <>
+                {' '}
+                · As filed: {formatLakh(row.correction.filedRevenueLakh)} revenue /{' '}
+                {formatLakh(row.correction.filedProfitLakh)} profit in &quot;
+                {row.correction.fromUnit}&quot;; read as &quot;{row.correction.toUnit}&quot;
+              </>
+            )}
+            {row.yoyRevenuePct === null && previousStatus === 'missing' && (
+              <> · No year-on-year change: the previous year has no accounts</>
+            )}
+            {row.yoyRevenuePct !== null && (
+              <> · Revenue change {formatPct(row.yoyRevenuePct)}</>
+            )}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-3 rounded-xl bg-paper px-3 py-3 text-sm text-muted">
+          No accounts filed for FY {row.fy}. Shown as a gap, with no estimate.
+        </p>
+      )}
+
+      {row.events.length > 0 && (
+        <ul className="mt-4 space-y-2 border-t border-line pt-3 text-sm">
+          {row.events.map((event) => (
+            <li key={`${event.id}-${event.filedRaw}-${event.inputOrder}`} className="flex gap-2">
+              <span className="shrink-0 font-medium text-accent">{event.id}</span>
+              <span className="break-words text-ink">
+                {describeEvent(event, doubtfulFilingIds)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
