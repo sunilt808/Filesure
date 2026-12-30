@@ -3,7 +3,9 @@
 Static, mobile-first story of a made-up company, **Tarangini Packaging Private Limited**, built from its `filings.json`. Revenue and profit are shown in ₹ lakh (100 lakh = 1 crore); loans, allotments, and capital are shown in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser; there is no backend, login or database.
 
 - **Live link:** add your Vercel URL here after deploy (build `npm run build`, output `dist`, configured in `vercel.json`).
-- **Screenshot:** run `npm run dev` and capture the desktop and 360px views.
+- **Screenshots:** [Desktop (1280px)](./docs/screenshot-desktop.png) · [Mobile (360px)](./docs/screenshot-mobile-360.png)
+
+![FileSure Company Story — Desktop](docs/screenshot-desktop.png)
 
 ## Run and test
 
