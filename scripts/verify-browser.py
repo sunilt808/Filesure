@@ -11,8 +11,9 @@ def run():
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         console_errors = []
+        console_warnings = []
         page_errors = []
-        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else (console_warnings.append(m.text) if m.type == "warning" else None))
         page.on("pageerror", lambda e: page_errors.append(str(e)))
 
         page.goto(URL, wait_until="networkidle")
@@ -140,6 +141,7 @@ def run():
         print(f"Restore to sample: {restore_ms}ms")
 
         assert len(console_errors) == 0 and len(page_errors) == 0
+        assert not any("width(0) and height(0)" in w for w in console_warnings), f"Unexpected Recharts size warnings: {console_warnings}"
         browser.close()
         print("ALL BROWSER QA GATES PASSED!")
 

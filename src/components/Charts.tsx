@@ -72,6 +72,7 @@ function ChartTooltip({
 interface Props {
   story: Story
   selectedFy?: string | null
+  visible?: boolean
   onSelectYear?: (fy: string) => void
   onReady?: () => void
 }
@@ -103,7 +104,7 @@ function HatchDefs({ idPrefix }: { idPrefix: string }) {
   )
 }
 
-export function Charts({ story, selectedFy = null, onSelectYear, onReady }: Props) {
+export function Charts({ story, selectedFy = null, visible: chartsVisible = true, onSelectYear, onReady }: Props) {
   const [showAll, setShowAll] = useState(false)
   const [mode, setMode] = useState<ChartMode>('corrected')
   useEffect(() => {
@@ -255,36 +256,38 @@ export function Charts({ story, selectedFy = null, onSelectYear, onReady }: Prop
           aria-label={`Bar chart of yearly revenue${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
           className="mt-4 h-[240px] w-full sm:h-[280px]"
         >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={revenuePoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
-              <Customized component={<HatchDefs idPrefix="rev" />} />
-              <CartesianGrid vertical={false} stroke="#edf1f5" />
-              <XAxis {...xAxisProps} />
-              <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
-              {gapYears.map((label) => (
-                <ReferenceLine
-                  key={label}
-                  x={label}
-                  stroke="#9aa7b6"
-                  strokeDasharray="4 4"
-                  label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
-                />
-              ))}
-              <Bar
-                dataKey="value"
-                radius={[4, 4, 0, 0]}
-                maxBarSize={48}
-                className={onSelectYear ? 'cursor-pointer' : undefined}
-                onClick={(entry) => {
-                  const pt = entry as unknown as ChartPoint | undefined
-                  if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
-                }}
-              >
-                {revenuePoints.map((point) => renderBar(point, 'revenue', 'rev'))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          {chartsVisible && (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={revenuePoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
+                <Customized component={<HatchDefs idPrefix="rev" />} />
+                <CartesianGrid vertical={false} stroke="#edf1f5" />
+                <XAxis {...xAxisProps} />
+                <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
+                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
+                {gapYears.map((label) => (
+                  <ReferenceLine
+                    key={label}
+                    x={label}
+                    stroke="#9aa7b6"
+                    strokeDasharray="4 4"
+                    label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
+                  />
+                ))}
+                <Bar
+                  dataKey="value"
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={48}
+                  className={onSelectYear ? 'cursor-pointer' : undefined}
+                  onClick={(entry) => {
+                    const pt = entry as unknown as ChartPoint | undefined
+                    if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
+                  }}
+                >
+                  {revenuePoints.map((point) => renderBar(point, 'revenue', 'rev'))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
         <ChartFootnotes gaps={gapYears} corrected={correctedYears} visible={visible} story={story} showAll={showAll} mode={activeMode} />
       </div>
@@ -297,37 +300,39 @@ export function Charts({ story, selectedFy = null, onSelectYear, onReady }: Prop
           aria-label={`Bar chart of yearly profit after tax${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
           className="mt-4 h-[240px] w-full sm:h-[280px]"
         >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={profitPoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
-              <Customized component={<HatchDefs idPrefix="profit" />} />
-              <CartesianGrid vertical={false} stroke="#edf1f5" />
-              <XAxis {...xAxisProps} />
-              <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
-              <ReferenceLine y={0} stroke="#9aa7b6" />
-              {gapYears.map((label) => (
-                <ReferenceLine
-                  key={label}
-                  x={label}
-                  stroke="#9aa7b6"
-                  strokeDasharray="4 4"
-                  label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
-                />
-              ))}
-              <Bar
-                dataKey="value"
-                radius={[4, 4, 0, 0]}
-                maxBarSize={48}
-                className={onSelectYear ? 'cursor-pointer' : undefined}
-                onClick={(entry) => {
-                  const pt = entry as unknown as ChartPoint | undefined
-                  if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
-                }}
-              >
-                {profitPoints.map((point) => renderBar(point, 'profit', 'profit'))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          {chartsVisible && (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={profitPoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
+                <Customized component={<HatchDefs idPrefix="profit" />} />
+                <CartesianGrid vertical={false} stroke="#edf1f5" />
+                <XAxis {...xAxisProps} />
+                <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
+                <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
+                <ReferenceLine y={0} stroke="#9aa7b6" />
+                {gapYears.map((label) => (
+                  <ReferenceLine
+                    key={label}
+                    x={label}
+                    stroke="#9aa7b6"
+                    strokeDasharray="4 4"
+                    label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
+                  />
+                ))}
+                <Bar
+                  dataKey="value"
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={48}
+                  className={onSelectYear ? 'cursor-pointer' : undefined}
+                  onClick={(entry) => {
+                    const pt = entry as unknown as ChartPoint | undefined
+                    if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
+                  }}
+                >
+                  {profitPoints.map((point) => renderBar(point, 'profit', 'profit'))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
         <ChartFootnotes gaps={gapYears} corrected={correctedYears} visible={visible} story={story} showAll={showAll} mode={activeMode} />
       </div>

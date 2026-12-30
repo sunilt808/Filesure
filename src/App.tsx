@@ -42,6 +42,26 @@ export default function App() {
   const [analyzing, setAnalyzing] = useState(false)
   const [activeTab, setActiveTab] = useState<StoryTab>('overview')
   const [selectedFy, setSelectedFy] = useState<string | null>(null)
+  const [isPrinting, setIsPrinting] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('print') : null
+    const onMqChange = (e: MediaQueryListEvent) => setIsPrinting(e.matches)
+    const onBeforePrint = () => setIsPrinting(true)
+    const onAfterPrint = () => setIsPrinting(false)
+    if (mq) {
+      setIsPrinting(mq.matches)
+      mq.addEventListener('change', onMqChange)
+    }
+    window.addEventListener('beforeprint', onBeforePrint)
+    window.addEventListener('afterprint', onAfterPrint)
+    return () => {
+      mq?.removeEventListener('change', onMqChange)
+      window.removeEventListener('beforeprint', onBeforePrint)
+      window.removeEventListener('afterprint', onAfterPrint)
+    }
+  }, [])
 
   useEffect(() => {
     if (!revealedIssueId) return
@@ -307,6 +327,7 @@ export default function App() {
                   <Charts
                     story={story}
                     selectedFy={selectedFy}
+                    visible={activeTab === 'financials' || isPrinting}
                     onSelectYear={(fy) => setSelectedFy((prev) => (prev === fy ? null : fy))}
                     onReady={() => setChartsReady(true)}
                   />
