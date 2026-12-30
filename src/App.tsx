@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import sampleFilings from './data/filings.json'
 import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
 import type { Story } from './logic/types'
@@ -396,6 +397,7 @@ export default function App() {
           Revenue and profit are in ₹ lakh; loans, allotments and capital are in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser.
         </footer>
       </main>
+      <Analytics />
     </div>
   )
 }

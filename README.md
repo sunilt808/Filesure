@@ -4,7 +4,7 @@
 
 A list of MCA forms does not tell a business owner much. This page turns one made-up company's filings into a plain-English story, and shows where the data cannot be taken at face value.
 
-**Live page:** _add your link here_ · **AI chats:** [ai-chats/](./ai-chats/README.md)
+**Live page:** https://filesure-hazel.vercel.app/ · **AI chats:** [ai-chats/](./ai-chats/README.md)
 
 ![Company story, first screen](docs/screenshot-desktop.png)
 
