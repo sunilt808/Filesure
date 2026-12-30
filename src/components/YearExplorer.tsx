@@ -23,6 +23,7 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
   const orphanUids = new Set(unmatchedRepayments.map((r) => r.uid))
 
   const rawFilings = story.events.filter((f) => f.financialYear === row.fy)
+  const accountsFiling = rawFilings.find((f) => f.kind === 'accounts') ?? null
 
   return (
     <section
@@ -42,11 +43,15 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
                 No accounts filed
               </span>
             )}
-            {row.correction && (
+            {row.correction ? (
               <span className="ml-2 rounded-full bg-accentSoft px-2.5 py-0.5 text-xs font-medium text-accent">
-                Unit corrected
+                Heuristic unit fix — verify
               </span>
-            )}
+            ) : row.status === 'accounts' ? (
+              <span className="ml-2 rounded-full bg-paper px-2.5 py-0.5 text-xs font-medium text-muted">
+                {accountsFiling?.fyDerived ? 'Reported · FY derived' : 'Reported figures'}
+              </span>
+            ) : null}
           </h3>
         </div>
         <button
@@ -77,13 +82,17 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
               </div>
               <div className="rounded-xl border border-accent/40 bg-accentSoft/60 p-3.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-                  Corrected ({row.correction.toUnit})
+                  Corrected — heuristic ({row.correction.toUnit})
                 </p>
                 <p className="tabular mt-1 text-base font-semibold text-ink">
                   Revenue: {formatLakhExact(row.revenueLakh)}
                 </p>
                 <p className="tabular text-sm text-ink">
                   Profit: {formatLakhExact(row.profitLakh)} · Margin {formatPct(row.marginPct, 2)}
+                </p>
+                <p className="mt-1.5 text-xs text-muted">
+                  {accountsFiling ? `Source filing ${accountsFiling.id} · ` : ''}
+                  Auto-detected outlier (unverified — confirm against original filing)
                 </p>
               </div>
             </div>

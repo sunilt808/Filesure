@@ -200,7 +200,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
               }}
               aria-hidden="true"
             />
-            Unit corrected
+            Unit corrected (heuristic — verify)
           </span>
         )}
         {gapYears.length > 0 && (
@@ -387,7 +387,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
                   {row.fy}
                   {row.correction && (
                     <span className="ml-2 inline-block rounded bg-accentSoft px-2 py-0.5 text-xs font-medium text-accent">
-                      unit corrected
+                      heuristic fix (verify)
                     </span>
                   )}
                   {row.status === 'missing' && (
