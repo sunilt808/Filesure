@@ -1,14 +1,15 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import sampleFilings from './data/filings.json'
 import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
 import type { Story } from './logic/types'
 import type { IssueFilter } from './logic/view'
-import { Charts } from './components/Charts'
-import { Issues } from './components/Issues'
+import { Issues, ISSUES_PAGE_SIZE } from './components/Issues'
 import { LoadData } from './components/LoadData'
 import { RawList } from './components/RawList'
 import { Summary } from './components/Summary'
 import { Timeline } from './components/Timeline'
+
+const Charts = lazy(() => import('./components/Charts').then((m) => ({ default: m.Charts })))
 
 const sampleRaw = JSON.stringify(sampleFilings, null, 2) + '\n'
 const sampleStory = buildStoryFromPayload(sampleFilings)
@@ -31,6 +32,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [isCustom, setIsCustom] = useState(false)
   const [issueFilter, setIssueFilter] = useState<IssueFilter>('all')
+  const [issuePage, setIssuePage] = useState(0)
+  const [chartsReady, setChartsReady] = useState(false)
 
   function handleLoad(text: string) {
     const next = buildStoryFromText(text)
@@ -43,6 +46,7 @@ export default function App() {
     setRawText(text)
     setIsCustom(true)
     setIssueFilter('all')
+    setIssuePage(0)
   }
 
   function handleReset() {
@@ -51,10 +55,15 @@ export default function App() {
     setError(null)
     setIsCustom(false)
     setIssueFilter('all')
+    setIssuePage(0)
   }
 
   function handleRevealIssue(issueId: string) {
     setIssueFilter('all')
+    const idx = story.issues.findIndex((i) => i.id === issueId)
+    if (idx >= 0) {
+      setIssuePage(Math.floor(idx / ISSUES_PAGE_SIZE))
+    }
     window.requestAnimationFrame(() => {
       document.getElementById(`issue-${issueId}`)?.scrollIntoView({ behavior: 'smooth' })
     })
@@ -62,7 +71,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <nav aria-label="Primary" className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm">
+      <nav aria-label="Primary" className="no-print sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
@@ -102,14 +111,37 @@ export default function App() {
       <main className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
         {story.hasFilings ? (
           <>
-            <Summary story={story} isCustom={isCustom} onDownload={() => downloadJson(rawText)} />
-            <Charts story={story} />
+            <Summary
+              story={story}
+              isCustom={isCustom}
+              chartsReady={chartsReady}
+              onDownload={() => downloadJson(rawText)}
+            />
+            <div id="charts">
+              <Suspense
+                fallback={
+                  <div
+                    className="h-96 animate-pulse rounded-2xl border border-line bg-white p-6 text-sm text-muted"
+                    role="status"
+                  >
+                    Loading charts…
+                  </div>
+                }
+              >
+                <Charts story={story} onReady={() => setChartsReady(true)} />
+              </Suspense>
+            </div>
             <Timeline story={story} onRevealIssue={handleRevealIssue} />
             <Issues
               issues={story.issues}
               invalidRecords={story.invalidRecords}
               filter={issueFilter}
-              onFilterChange={setIssueFilter}
+              onFilterChange={(next) => {
+                setIssueFilter(next)
+                setIssuePage(0)
+              }}
+              page={issuePage}
+              onPageChange={setIssuePage}
             />
             <RawList story={story} />
           </>

@@ -67,6 +67,7 @@ function ChartTooltip({ active, payload }: TooltipProps<number, string>) {
 
 interface Props {
   story: Story
+  onReady?: () => void
 }
 
 function HatchDefs({ idPrefix }: { idPrefix: string }) {
@@ -96,13 +97,16 @@ function HatchDefs({ idPrefix }: { idPrefix: string }) {
   )
 }
 
-export function Charts({ story }: Props) {
+export function Charts({ story, onReady }: Props) {
   const [showAll, setShowAll] = useState(false)
   const [mode, setMode] = useState<ChartMode>('corrected')
   useEffect(() => {
     setShowAll(false)
     setMode('corrected')
   }, [story])
+  useEffect(() => {
+    onReady?.()
+  }, [onReady])
 
   const isNarrow = useIsNarrow()
   const visible = chartWindow(story.years, showAll)
@@ -232,7 +236,11 @@ export function Charts({ story }: Props) {
       <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
         <h3 className="text-base font-semibold">Revenue</h3>
         <p className="text-sm text-muted">Annual revenue, ₹ lakh</p>
-        <div className="mt-4 h-[240px] w-full sm:h-[280px]">
+        <div
+          role="img"
+          aria-label={`Bar chart of yearly revenue${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
+          className="mt-4 h-[240px] w-full sm:h-[280px]"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={revenuePoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
               <Customized component={<HatchDefs idPrefix="rev" />} />
@@ -261,7 +269,11 @@ export function Charts({ story }: Props) {
       <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
         <h3 className="text-base font-semibold">Profit</h3>
         <p className="text-sm text-muted">Profit after tax, ₹ lakh — below zero is a loss</p>
-        <div className="mt-4 h-[240px] w-full sm:h-[280px]">
+        <div
+          role="img"
+          aria-label={`Bar chart of yearly profit after tax${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
+          className="mt-4 h-[240px] w-full sm:h-[280px]"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={profitPoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
               <Customized component={<HatchDefs idPrefix="profit" />} />
@@ -295,11 +307,11 @@ export function Charts({ story }: Props) {
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper/60 text-xs uppercase tracking-wide text-muted">
-              <th className="px-4 py-3 sm:px-6">FY</th>
-              <th className="px-4 py-3 text-right">Revenue</th>
-              <th className="px-4 py-3 text-right">Profit</th>
-              <th className="px-4 py-3 text-right">Margin</th>
-              <th className="px-4 py-3 text-right">Revenue change</th>
+              <th scope="col" className="px-4 py-3 sm:px-6">FY</th>
+              <th scope="col" className="px-4 py-3 text-right">Revenue</th>
+              <th scope="col" className="px-4 py-3 text-right">Profit</th>
+              <th scope="col" className="px-4 py-3 text-right">Margin</th>
+              <th scope="col" className="px-4 py-3 text-right">Revenue change</th>
             </tr>
           </thead>
           <tbody>

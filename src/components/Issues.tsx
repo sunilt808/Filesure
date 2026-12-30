@@ -1,11 +1,17 @@
 import type { InvalidRecord, Issue } from '../logic/types'
-import { filterIssues, issueBadge, type IssueFilter } from '../logic/view'
+import { filterIssues, issueBadge, pageCount, type IssueFilter } from '../logic/view'
+
+export const ISSUES_PAGE_SIZE = 20
+const MAX_INLINE_UNPLACED_IDS = 30
+const MAX_INLINE_FILING_IDS = 15
 
 interface IssuesProps {
   issues: Issue[]
   invalidRecords?: InvalidRecord[]
   filter: IssueFilter
   onFilterChange: (filter: IssueFilter) => void
+  page: number
+  onPageChange: (page: number) => void
 }
 
 const severityText: Record<Issue['severity'], string> = {
@@ -19,6 +25,8 @@ export function Issues({
   invalidRecords = [],
   filter,
   onFilterChange,
+  page,
+  onPageChange,
 }: IssuesProps) {
   const hasUnplaced = invalidRecords.length > 0
   const unplacedCardCount = hasUnplaced ? 1 : 0
@@ -28,8 +36,17 @@ export function Issues({
   const noteCount = issues.filter((i) => i.severity === 'low').length
 
   const visibleIssues = filterIssues(issues, filter)
+  const pages = pageCount(visibleIssues.length, ISSUES_PAGE_SIZE)
+  const safePage = Math.min(page, pages - 1)
+  const pageStart = safePage * ISSUES_PAGE_SIZE
+  const pageEnd = pageStart + ISSUES_PAGE_SIZE
+  const visiblePageIds = new Set(visibleIssues.slice(pageStart, pageEnd).map((i) => i.id))
+
   const showUnplaced = hasUnplaced && (filter === 'all' || filter === 'high')
   const visibleTotal = visibleIssues.length + (showUnplaced ? 1 : 0)
+
+  const unplacedShownIds = invalidRecords.slice(0, MAX_INLINE_UNPLACED_IDS).map((r) => r.id).join(', ')
+  const unplacedExtra = invalidRecords.length - MAX_INLINE_UNPLACED_IDS
 
   return (
     <section id="issues" aria-labelledby="issues-heading" className="scroll-mt-20 space-y-4">
@@ -38,7 +55,7 @@ export function Issues({
           What&apos;s wrong in the data
         </h2>
         <p className="text-sm text-muted">
-          Each item says what we found, why it matters, what we did, and which filings it came from.
+          What we found, which filings it affects, and how we handled it.
         </p>
       </div>
 
@@ -75,7 +92,7 @@ export function Issues({
 
       {hasUnplaced && (
         <div
-          className={`rounded-2xl border border-loss/40 bg-lossSoft p-4 sm:p-5 ${
+          className={`print-card rounded-2xl border border-loss/40 bg-lossSoft p-4 sm:p-5 ${
             showUnplaced ? '' : 'hidden print:block'
           }`}
         >
@@ -86,7 +103,8 @@ export function Issues({
             <span className="text-xs font-medium text-loss">Unplaced records</span>
           </div>
           <p className="mt-2 min-w-0 text-base font-medium text-ink [overflow-wrap:anywhere]">
-            {invalidRecords.length} record{invalidRecords.length === 1 ? '' : 's'} could not be placed on the timeline ({invalidRecords.map((r) => r.id).join(', ')}).
+            {invalidRecords.length} record{invalidRecords.length === 1 ? '' : 's'} could not be placed on the timeline ({unplacedShownIds}
+            {unplacedExtra > 0 ? `... and ${unplacedExtra} more — full list under All filings as filed below` : ''}).
           </p>
           <p className="mt-1 text-sm text-muted">
             Missing required fields (such as filing ID, valid date, or financial year). See &quot;All filings as filed&quot; below for details.
@@ -113,47 +131,76 @@ export function Issues({
             </div>
           )}
           {issues.length > 0 && (
-            <ol className="print-allow-break space-y-3">
-              {issues.map((issue) => {
-                const matches = filter === 'all' || issue.severity === filter
-                return (
-                  <li
-                    key={issue.id}
-                    id={`issue-${issue.id}`}
-                    className={`scroll-mt-20 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5 ${
-                      matches ? '' : 'hidden print:block'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          issue.severity === 'high'
-                            ? 'bg-lossSoft text-loss'
-                            : issue.severity === 'medium'
-                              ? 'bg-accentSoft text-accent'
-                              : 'bg-paper text-muted'
-                        }`}
-                      >
-                        {severityText[issue.severity]}
-                      </span>
-                      <span className="text-xs font-medium text-accent">{issueBadge(issue)}</span>
-                      {issue.fy && <span className="text-xs text-muted">FY {issue.fy}</span>}
-                    </div>
-                    <p className="mt-2 min-w-0 text-base font-medium [overflow-wrap:anywhere]">
-                      {issue.message}
-                    </p>
-                    <p className="mt-1 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
-                      {issue.handling}
-                    </p>
-                    {issue.filingIds.length > 0 && (
-                      <p className="mt-2 min-w-0 break-all text-xs text-muted">
-                        Filings: {issue.filingIds.join(', ')}
+            <>
+              <ol className="print-allow-break space-y-3">
+                {issues.map((issue) => {
+                  const onScreen = visiblePageIds.has(issue.id)
+                  const shownIds = issue.filingIds.slice(0, MAX_INLINE_FILING_IDS)
+                  const extraIds = issue.filingIds.length - shownIds.length
+                  return (
+                    <li
+                      key={issue.id}
+                      id={`issue-${issue.id}`}
+                      className={`print-card scroll-mt-20 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5 ${
+                        onScreen ? '' : 'hidden print:block'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            issue.severity === 'high'
+                              ? 'bg-lossSoft text-loss'
+                              : issue.severity === 'medium'
+                                ? 'bg-accentSoft text-accent'
+                                : 'bg-paper text-muted'
+                          }`}
+                        >
+                          {severityText[issue.severity]}
+                        </span>
+                        <span className="text-xs font-medium text-accent">{issueBadge(issue)}</span>
+                        {issue.fy && <span className="text-xs text-muted">FY {issue.fy}</span>}
+                      </div>
+                      <p className="mt-2 min-w-0 text-base font-medium [overflow-wrap:anywhere]">
+                        {issue.message}
                       </p>
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
+                      <p className="mt-1 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
+                        {issue.handling}
+                      </p>
+                      {shownIds.length > 0 && (
+                        <p className="mt-2 min-w-0 break-all text-xs text-muted">
+                          Filings: {shownIds.join(', ')}
+                          {extraIds > 0 ? ` (+${extraIds} more)` : ''}
+                        </p>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+              {pages > 1 && (
+                <div className="no-print flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <button
+                    type="button"
+                    disabled={safePage === 0}
+                    onClick={() => onPageChange(safePage - 1)}
+                    className="min-h-[44px] rounded-lg border border-line bg-white px-4 font-medium text-accent disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="tabular text-muted">
+                    Showing {pageStart + 1}–{Math.min(pageEnd, visibleIssues.length)} of{' '}
+                    {visibleIssues.length} issues
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= pages - 1}
+                    onClick={() => onPageChange(safePage + 1)}
+                    className="min-h-[44px] rounded-lg border border-line bg-white px-4 font-medium text-accent disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

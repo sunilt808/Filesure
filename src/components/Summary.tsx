@@ -4,10 +4,11 @@ import type { LoanStatus, Story } from '../logic/types'
 interface SummaryProps {
   story: Story
   isCustom: boolean
+  chartsReady?: boolean
   onDownload: () => void
 }
 
-export function Summary({ story, isCustom, onDownload }: SummaryProps) {
+export function Summary({ story, isCustom, chartsReady = true, onDownload }: SummaryProps) {
   const { summary } = story
   const latestProfitIsLoss =
     summary.latestProfitLakh !== null && summary.latestProfitLakh < 0
@@ -26,7 +27,10 @@ export function Summary({ story, isCustom, onDownload }: SummaryProps) {
     <header className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">
+          <p className="print-only text-xs font-semibold uppercase tracking-widest text-accent">
+            FileSure Company Story — Client Brief
+          </p>
+          <p className="no-print text-xs font-semibold uppercase tracking-widest text-accent">
             A company&apos;s story · FileSure
           </p>
           <h1 className="break-words text-2xl font-semibold leading-tight sm:text-3xl">
@@ -37,13 +41,24 @@ export function Summary({ story, isCustom, onDownload }: SummaryProps) {
             {spanLabel && <> · {spanLabel}</>}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onDownload}
-          className="min-h-[44px] shrink-0 rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink shadow-sm transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
-        >
-          Download filings (JSON)
-        </button>
+        <div className="no-print flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={!chartsReady}
+            title={!chartsReady ? 'Preparing charts...' : undefined}
+            className="min-h-[44px] shrink-0 rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink shadow-sm transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent disabled:opacity-50"
+          >
+            Print / Save PDF
+          </button>
+          <button
+            type="button"
+            onClick={onDownload}
+            className="min-h-[44px] shrink-0 rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink shadow-sm transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
+          >
+            Download filings (JSON)
+          </button>
+        </div>
       </div>
 
       <section aria-labelledby="story-heading" className="rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6">

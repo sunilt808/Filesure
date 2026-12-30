@@ -3,6 +3,8 @@ import { formatLakh } from '../logic/format'
 import type { InvalidRecord, NormalisedFiling, Story } from '../logic/types'
 import { formatRawValue, paginate, pageCount } from '../logic/view'
 
+const RAW_PAGE_SIZE = 50
+
 interface RawListProps {
   story: Story
 }
@@ -12,82 +14,132 @@ const skipKeys = new Set([
 ])
 
 export function RawList({ story }: RawListProps) {
+  const [open, setOpen] = useState(false)
   const [page, setPage] = useState(0)
-  useEffect(() => setPage(0), [story])
+  const [invalidPage, setInvalidPage] = useState(0)
+  useEffect(() => {
+    setPage(0)
+    setInvalidPage(0)
+  }, [story])
 
   const all = story.events
-  const pages = pageCount(all.length)
+  const pages = pageCount(all.length, RAW_PAGE_SIZE)
   const safePage = Math.min(page, pages - 1)
-  const visible = paginate(all, safePage)
-  const total = all.length + story.invalidRecords.length
+  const visible = open ? paginate(all, safePage, RAW_PAGE_SIZE) : []
+
+  const invalidAll = story.invalidRecords
+  const invalidPages = pageCount(invalidAll.length, RAW_PAGE_SIZE)
+  const safeInvalidPage = Math.min(invalidPage, invalidPages - 1)
+  const visibleInvalid = open ? paginate(invalidAll, safeInvalidPage, RAW_PAGE_SIZE) : []
+
+  const total = all.length + invalidAll.length
 
   return (
-    <section aria-labelledby="raw-heading" className="rounded-2xl border border-line bg-white">
-      <details className="group">
-        <summary
-          id="raw-heading"
-          className="flex min-h-[48px] cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-base font-semibold sm:px-6"
+    <>
+      <p className="print-only text-xs text-muted">
+        Raw filing JSON omitted from print view; available via Download JSON.
+      </p>
+      <section aria-labelledby="raw-heading" className="no-print rounded-2xl border border-line bg-white">
+        <details
+          className="group"
+          open={open}
+          onToggle={(e) => setOpen(e.currentTarget.open)}
         >
-          <span>All filings as filed ({total})</span>
-          <span className="text-sm font-normal text-muted">Show details</span>
-        </summary>
+          <summary
+            id="raw-heading"
+            className="flex min-h-[48px] cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-base font-semibold sm:px-6"
+          >
+            <span>All filings as filed ({total})</span>
+            <span className="text-sm font-normal text-muted">
+              {open ? 'Hide details' : 'Show details'}
+            </span>
+          </summary>
 
-        <div className="space-y-6 border-t border-line px-4 py-4 sm:px-6">
-          <p className="text-sm text-muted">
-            Every record exactly as it appeared in the JSON, including duplicates and dates
-            before parsing.
-          </p>
+          {open && (
+            <div className="space-y-6 border-t border-line px-4 py-4 sm:px-6">
+              <p className="text-sm text-muted">
+                Original filing values as received (sorted by filing date for reading; values longer
+                than 160 characters are shortened — use Download JSON for the exact original text).
+              </p>
 
-          {all.length === 0 ? (
-            <p className="text-sm text-muted">No filings to show.</p>
-          ) : (
-            <>
-              <ol className="space-y-3">
-                {visible.map((filing) => (
-                  <RawCard key={filing.uid} filing={filing} />
-                ))}
-              </ol>
-              {pages > 1 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <button
-                    type="button"
-                    disabled={safePage === 0}
-                    onClick={() => setPage(safePage - 1)}
-                    className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  <span className="tabular text-muted">
-                    Page {safePage + 1} of {pages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={safePage >= pages - 1}
-                    onClick={() => setPage(safePage + 1)}
-                    className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
-                  >
-                    Next
-                  </button>
+              {all.length === 0 ? (
+                <p className="text-sm text-muted">No filings to show.</p>
+              ) : (
+                <>
+                  <ol className="space-y-3">
+                    {visible.map((filing) => (
+                      <RawCard key={filing.uid} filing={filing} />
+                    ))}
+                  </ol>
+                  {pages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <button
+                        type="button"
+                        disabled={safePage === 0}
+                        onClick={() => setPage(safePage - 1)}
+                        className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span className="tabular text-muted">
+                        Showing {safePage * RAW_PAGE_SIZE + 1}–
+                        {Math.min((safePage + 1) * RAW_PAGE_SIZE, all.length)} of {all.length} records
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= pages - 1}
+                        onClick={() => setPage(safePage + 1)}
+                        className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {invalidAll.length > 0 && (
+                <div className="space-y-3 border-t border-line pt-4">
+                  <h3 className="text-sm font-semibold text-loss">
+                    Records that could not be placed ({invalidAll.length})
+                  </h3>
+                  <ol className="space-y-3">
+                    {visibleInvalid.map((record) => (
+                      <InvalidCard key={record.uid} record={record} />
+                    ))}
+                  </ol>
+                  {invalidPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <button
+                        type="button"
+                        disabled={safeInvalidPage === 0}
+                        onClick={() => setInvalidPage(safeInvalidPage - 1)}
+                        className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <span className="tabular text-muted">
+                        Showing {safeInvalidPage * RAW_PAGE_SIZE + 1}–
+                        {Math.min((safeInvalidPage + 1) * RAW_PAGE_SIZE, invalidAll.length)} of{' '}
+                        {invalidAll.length} unplaced
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeInvalidPage >= invalidPages - 1}
+                        onClick={() => setInvalidPage(safeInvalidPage + 1)}
+                        className="min-h-[44px] rounded-lg border border-line px-4 font-medium text-accent disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-            </>
-          )}
-
-          {story.invalidRecords.length > 0 && (
-            <div className="space-y-3 border-t border-line pt-4">
-              <h3 className="text-sm font-semibold text-loss">
-                Records that could not be placed ({story.invalidRecords.length})
-              </h3>
-              <ol className="space-y-3">
-                {story.invalidRecords.map((record) => (
-                  <InvalidCard key={record.uid} record={record} />
-                ))}
-              </ol>
             </div>
           )}
-        </div>
-      </details>
-    </section>
+        </details>
+      </section>
+    </>
   )
 }
 

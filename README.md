@@ -20,9 +20,9 @@ Real output from this build:
 
 ```text
 > vitest run
-✓ src/logic/logic.test.ts (17 tests) 162ms
+✓ src/logic/logic.test.ts (33 tests)
 Test Files  1 passed (1)
-     Tests  17 passed (17)
+     Tests  33 passed (33)
 
 > tsc -b --noEmit        (no errors)
 > eslint .               (no errors)
@@ -68,7 +68,7 @@ The unit correction uses a **general rule**, not a hard-coded ID: if an account 
 ## QA results (browser, production build)
 
 - `360px`, `768px`, `1280px`: no horizontal page scroll (`scrollWidth <= viewport`), no console errors or page errors.
-- 44px minimum tap targets on buttons, summary and file label; keyboard Tab reaches all interactive controls.
+- `44px` minimum touch targets on primary buttons, navigation links, and filter controls; keyboard Tab reaches all interactive controls.
 - Manual inputs verified: empty text, `{}`, `[]`, `{"filings":[]}` → "No filings found"; broken JSON and >1 MB input → plain message with last good view kept; bad revenue (`"abc"`, `null`, negative), unknown unit, missing FY, unknown form → flagged without crash and good rows still shown; 2,000 filings + very long company name + `<script>` in name → paginated, wraps, rendered as text, no `NaN`; single event / no accounts → no broken chart.
 
 ## Known limits

@@ -12,9 +12,20 @@ export interface Resolution {
   corrections: Map<string, UnitCorrection>
 }
 
-function nextFy(fy: string): string {
-  const start = Number(fy.slice(0, 4)) + 1
+function fyStart(fy: string): number {
+  return Number(fy.slice(0, 4))
+}
+
+function formatFyStart(start: number): string {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`
+}
+
+function nextFy(fy: string): string {
+  return formatFyStart(fyStart(fy) + 1)
+}
+
+function prevFy(fy: string): string {
+  return formatFyStart(fyStart(fy) - 1)
 }
 
 export function hasRevisionNote(note: string | null): boolean {
@@ -352,28 +363,75 @@ function correctUnitOutliers(
 
 function detectMissingYears(accounts: NormalisedFiling[]): Issue[] {
   const accountFys = accounts.map((f) => f.financialYear).filter((fy): fy is string => Boolean(fy))
-  const byFy = new Set(accountFys)
-  const fys = [...byFy].sort()
+  const fys = [...new Set(accountFys)].sort((a, b) => fyStart(a) - fyStart(b))
   if (fys.length < 2) return []
 
   const issues: Issue[] = []
-  let cursor = fys[0]
-  const last = fys[fys.length - 1]
-  while (cursor !== last) {
-    const next = nextFy(cursor)
-    if (!byFy.has(next)) {
+  const smallMissing: string[] = []
+
+  for (let i = 0; i < fys.length - 1; i++) {
+    const startA = fyStart(fys[i])
+    const startB = fyStart(fys[i + 1])
+    const gap = startB - startA - 1
+    if (gap <= 0) continue
+
+    if (gap > 10) {
+      const gapStart = nextFy(fys[i])
+      const gapEnd = prevFy(fys[i + 1])
       issues.push({
-        id: `missing-accounts-${next}`,
+        id: `missing-accounts-${gapStart}-${gapEnd}`,
         severity: 'high',
-        fy: next,
+        fy: gapStart,
         filingIds: [],
-        message: `No accounts filed for FY ${next}.`,
+        message: `No accounts filings found for ${gap} consecutive years (${gapStart} to ${gapEnd}).`,
+        handling: 'Large gap between filings (may be outside this dataset window); shown without phantom year rows or estimates.',
+      })
+    } else {
+      for (let s = startA + 1; s < startB; s++) {
+        smallMissing.push(formatFyStart(s))
+      }
+    }
+  }
+
+  // Group consecutive small missing FYs into runs
+  let run: string[] = []
+  const flushRun = () => {
+    if (run.length === 0) return
+    if (run.length === 1) {
+      const fy = run[0]
+      issues.push({
+        id: `missing-accounts-${fy}`,
+        severity: 'high',
+        fy,
+        filingIds: [],
+        message: `No accounts filed for FY ${fy}.`,
+        handling: 'Shown as a labelled gap, with no estimate and no year-on-year change for the year after it.',
+      })
+    } else {
+      const first = run[0]
+      const last = run[run.length - 1]
+      issues.push({
+        id: `missing-accounts-${first}-${last}`,
+        severity: 'high',
+        fy: first,
+        filingIds: [],
+        message: `No accounts filings found for ${run.length} consecutive years (${first} to ${last}).`,
         handling: 'Shown as a labelled gap, with no estimate and no year-on-year change for the year after it.',
       })
     }
-    cursor = next
-    if (cursor > last) break
+    run = []
   }
+
+  for (const fy of smallMissing) {
+    if (run.length === 0 || fyStart(fy) === fyStart(run[run.length - 1]) + 1) {
+      run.push(fy)
+    } else {
+      flushRun()
+      run.push(fy)
+    }
+  }
+  flushRun()
+
   return issues
 }
 
@@ -423,18 +481,46 @@ export function detectLoanConflicts(filings: NormalisedFiling[]): Issue[] {
 }
 
 function detectValidationIssues(filings: NormalisedFiling[]): Issue[] {
-  const issues: Issue[] = []
+  const groups = new Map<string, NormalisedFiling[]>()
   for (const filing of filings) {
     if (filing.validationErrors.length === 0) continue
-    const serious = /revenue|profit|unit|year|date|form/i.test(filing.validationErrors.join(' '))
-    issues.push({
-      id: `validation-${filing.uid}`,
-      severity: serious ? 'medium' : 'low',
-      fy: filing.financialYear,
-      filingIds: [filing.id],
-      message: `Filing ${filing.id}: ${filing.validationErrors.join('; ')}.`,
-      handling: 'Review the listed fields against the original MCA PDF. Nothing is converted to zero to hide a problem; records with an unreadable filing ID, financial year, or filing date are moved to Unplaced records.',
-    })
+    const sig = [...filing.validationErrors].sort().join(' | ')
+    const list = groups.get(sig) ?? []
+    list.push(filing)
+    groups.set(sig, list)
+  }
+
+  const issues: Issue[] = []
+  let groupIdx = 0
+  for (const [sig, group] of groups) {
+    groupIdx += 1
+    const serious = /revenue|profit|unit|year|date|form/i.test(sig)
+    const severity: IssueSeverity = serious ? 'medium' : 'low'
+    const handling =
+      'Review the listed fields against the original MCA PDF. Nothing is converted to zero to hide a problem; records with an unreadable filing ID, financial year, or filing date are moved to Unplaced records.'
+
+    if (group.length === 1) {
+      const filing = group[0]
+      issues.push({
+        id: `validation-${filing.uid}`,
+        severity,
+        fy: filing.financialYear,
+        filingIds: [filing.id],
+        message: `Filing ${filing.id}: ${filing.validationErrors.join('; ')}.`,
+        handling,
+      })
+    } else {
+      const firstFew = group.slice(0, 5).map((f) => f.id).join(', ')
+      const more = group.length > 5 ? ` and ${group.length - 5} more` : ''
+      issues.push({
+        id: `validation-group-${groupIdx}`,
+        severity,
+        fy: group[0].financialYear,
+        filingIds: group.map((f) => f.id),
+        message: `${group.length} filings have the same field issue (${group[0].validationErrors.join('; ')}): ${firstFew}${more}.`,
+        handling,
+      })
+    }
   }
   return issues
 }

@@ -15,22 +15,36 @@ import type {
   YearRow,
 } from './types'
 
-function nextFy(fy: string): string {
-  const start = Number(fy.slice(0, 4)) + 1
+function fyStart(fy: string): number {
+  return Number(fy.slice(0, 4))
+}
+
+function formatFyStart(start: number): string {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`
 }
 
-function fyRange(first: string, last: string): string[] {
-  const fys: string[] = []
-  let cursor = first
-  let guard = 0
-  while (cursor !== last && guard < 200) {
-    fys.push(cursor)
-    cursor = nextFy(cursor)
-    guard++
+function nextFy(fy: string): string {
+  return formatFyStart(fyStart(fy) + 1)
+}
+
+function buildOrderedFys(presentFys: string[]): string[] {
+  const unique = [...new Set(presentFys)].sort((a, b) => fyStart(a) - fyStart(b))
+  if (unique.length <= 1) return unique
+  const result: string[] = []
+  for (let i = 0; i < unique.length; i++) {
+    result.push(unique[i])
+    if (i < unique.length - 1) {
+      const a = fyStart(unique[i])
+      const b = fyStart(unique[i + 1])
+      const gap = b - a - 1
+      if (gap > 0 && gap <= 10) {
+        for (let s = a + 1; s < b; s++) {
+          result.push(formatFyStart(s))
+        }
+      }
+    }
   }
-  fys.push(last)
-  return fys
+  return result
 }
 
 function plural(n: number, singular: string, pluralForm: string): string {
@@ -250,10 +264,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
   const allFys = filings
     .map((f) => f.financialYear)
     .filter((fy): fy is string => Boolean(fy))
-    .sort()
-  const firstFy = allFys[0] ?? null
-  const lastFy = allFys[allFys.length - 1] ?? null
-  const orderedFys = firstFy && lastFy ? fyRange(firstFy, lastFy) : []
+  const orderedFys = buildOrderedFys(allFys)
 
   const years: YearRow[] = orderedFys.map((fy) => {
     const filing = accountByFy.get(fy) ?? null

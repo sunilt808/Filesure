@@ -235,7 +235,7 @@ describe('validation and edge inputs', () => {
     expect(Date.now() - start).toBeLessThan(2000)
   })
 
-  it('keeps script-like company names as plain text', () => {
+  it('preserves literal HTML-like strings without executing them (rendered as text by React)', () => {
     const story = buildStoryFromPayload({
       company: '<script>alert(1)</script>',
       filings: [],
@@ -503,5 +503,53 @@ describe('Phase 2 features (P2.1 - P2.6)', () => {
     expect(messy.issues.length).toBeGreaterThan(0)
     const ids = messy.issues.map((i) => i.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('Phase 3 scale & grouping (P3.1)', () => {
+  it('groups consecutive missing FYs into one range issue while keeping sample 2020-21 unchanged', () => {
+    expect(sampleStory().issues.some((i) => i.id === 'missing-accounts-2020-21')).toBe(true)
+
+    const gapRange = buildStoryFromPayload({
+      company: 'Gap Range Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2020-10-01', financial_year: '2019-20', unit: 'lakhs', revenue: 100, profit: 10 },
+        { id: 'A2', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 200, profit: 20 },
+      ],
+    })
+    const missingIssues = gapRange.issues.filter((i) => i.id.startsWith('missing-accounts-'))
+    expect(missingIssues).toHaveLength(1)
+    expect(missingIssues[0].id).toBe('missing-accounts-2020-21-2022-23')
+  })
+
+  it('handles huge FY spans (1800-01 to 2024-25) without phantom 1999-00 rows', () => {
+    const hugeSpan = buildStoryFromPayload({
+      company: 'Huge Span Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '1801-10-01', financial_year: '1800-01', unit: 'lakhs', revenue: 10, profit: 1 },
+        { id: 'A2', form: 'Accounts', filed: '2025-10-01', financial_year: '2024-25', unit: 'lakhs', revenue: 200, profit: 20 },
+      ],
+    })
+    expect(hugeSpan.years.some((y) => y.fy === '1999-00')).toBe(false)
+    expect(hugeSpan.years).toHaveLength(2)
+    expect(hugeSpan.issues.filter((i) => i.id.startsWith('missing-accounts-'))).toHaveLength(1)
+  })
+
+  it('groups repetitive validation issues while keeping total filingIds count and unique issue ids', () => {
+    const repeated = buildStoryFromPayload({
+      company: 'Repeat Bad Unit Co',
+      filings: Array.from({ length: 50 }, (_, i) => ({
+        id: `F${i}`,
+        form: 'Accounts',
+        filed: '2024-10-01',
+        financial_year: '2023-24',
+        unit: 'pounds',
+        revenue: 100,
+        profit: 10,
+      })),
+    })
+    const valIssues = repeated.issues.filter((i) => i.id.startsWith('validation-'))
+    expect(valIssues).toHaveLength(1)
+    expect(valIssues[0].filingIds).toHaveLength(50)
   })
 })

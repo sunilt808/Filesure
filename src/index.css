@@ -27,3 +27,39 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    overflow-x: visible !important;
+    font-size: 11pt;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  section,
+  .print-card {
+    break-inside: avoid-page;
+  }
+
+  .print-allow-break {
+    break-inside: auto !important;
+  }
+}
