@@ -340,9 +340,9 @@ export function Charts({ story, onReady }: Props) {
                     </span>
                   )}
                 </td>
-                <td className="tabular px-4 py-3 text-right">{formatLakh(row.revenueLakh)}</td>
+                <td className="tabular whitespace-nowrap px-4 py-3 text-right">{formatLakh(row.revenueLakh)}</td>
                 <td
-                  className={`tabular px-4 py-3 text-right ${
+                  className={`tabular whitespace-nowrap px-4 py-3 text-right ${
                     row.profitLakh !== null && row.profitLakh < 0 ? 'font-medium text-loss' : ''
                   }`}
                 >

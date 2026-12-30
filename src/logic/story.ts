@@ -1,4 +1,4 @@
-import { formatLakh, formatPct, formatShortDate, roundTo } from './format'
+import { formatLakh, formatPct, formatShortDate, roundTo, formatInrCompact } from './format'
 import { resolveFilings } from './issues'
 import { summarizeLoans } from './loans'
 import { classifyForm, normaliseFilings, normalizeFinancialYear } from './normalise'
@@ -57,6 +57,24 @@ function buildOrderedFys(presentFys: string[]): {
 
 function plural(n: number, singular: string, pluralForm: string): string {
   return `${n} ${n === 1 ? singular : pluralForm}`
+}
+
+// One sentence on what happened to the company besides revenue and profit.
+function describeMilestones(events: NormalisedFiling[]): string | null {
+  const parts: string[] = []
+  const raises = events.filter((e) => e.kind === 'share-allotment')
+  const raised = raises.reduce((sum, e) => sum + (readDisplayNumber(e.fields.raised_inr) ?? 0), 0)
+  if (raised > 0) parts.push(`raised ${formatInrCompact(raised)} by allotting shares`)
+  const joined = events.filter((e) => e.kind === 'director-joined').length
+  const left = events.filter((e) => e.kind === 'director-left').length
+  if (joined > 0) parts.push(`saw ${plural(joined, 'director', 'directors')} join`)
+  if (left > 0) parts.push(`saw ${plural(left, 'director', 'directors')} leave`)
+  const loans = events.filter((e) => e.kind === 'loan-registered').length
+  if (loans > 0) parts.push(`registered ${plural(loans, 'loan', 'loans')}`)
+  if (parts.length === 0) return null
+  const last = parts.pop()!
+  const list = parts.length ? `${parts.join(', ')} and ${last}` : last
+  return `Along the way, the company ${list}.`
 }
 
 function buildSummary(
@@ -166,6 +184,9 @@ function buildSummary(
       )
     }
   }
+
+  const milestones = describeMilestones(events)
+  if (milestones) sentences.push(milestones)
 
   const counts = computeIssueCounts(issues, invalidCount > 0 ? Array(invalidCount) : [])
   const issueCount = counts.all

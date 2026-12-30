@@ -42,8 +42,7 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
             {story.company}
           </h1>
           <p className="text-sm text-muted">
-            {story.note ? `${story.note} · ` : ''}
-            {fallbackNote}
+            {story.note && !isCustom ? story.note : fallbackNote}
             {spanLabel && <> · {spanLabel}</>}
           </p>
           <p className="print-only text-xs text-muted">
@@ -144,6 +143,23 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
             </dd>
           </div>
         </dl>
+
+        {story.issues.some((i) => i.severity === 'high') && (
+          <div className="mt-5 rounded-xl border border-line bg-paper p-3.5">
+            <h3 className="text-sm font-semibold">Check these before relying on the figures</h3>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+              {story.issues
+                .filter((i) => i.severity === 'high')
+                .slice(0, 3)
+                .map((i) => (
+                  <li key={i.id} className="break-words">{i.message}</li>
+                ))}
+            </ul>
+            <a href="#issues" className="no-print mt-1 inline-flex min-h-[44px] items-center text-sm font-medium text-accent underline">
+              See how each one was handled
+            </a>
+          </div>
+        )}
 
         <CapitalOwnershipSection story={story} />
         <LoansStatusSection story={story} />

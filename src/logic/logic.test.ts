@@ -332,7 +332,7 @@ describe('Phase 1 regression fixes (P1.1 - P1.9)', () => {
     const s = sampleStory()
     expect(s.summary.highIssueCount).toBe(3)
     expect(s.summary.partYearFy).toBe('2016-17')
-    expect(s.summary.sentences[3]).toBe('9 things to check in the data: 3 high-priority items and 6 other notes.')
+    expect(s.summary.sentences[4]).toBe('9 things to check in the data: 3 high-priority items and 6 other notes.')
 
     const invAndMed = buildStoryFromPayload({
       company: 'Mixed',
@@ -684,5 +684,21 @@ describe('Post-review fixes (FIX-01 - FIX-13)', () => {
     expect(loansCo.loans.counts.partial).toBe(1)
     expect(loansCo.loans.items[0].status).toBe('Partially repaid')
     expect(loansCo.issues.filter((i) => i.id === 'loan-orphan-repayment')).toHaveLength(0)
+  })
+})
+
+describe('annual return coverage', () => {
+  it('lists a year that has no accounts as also lacking an annual return', () => {
+    const story = buildStoryFromPayload(sampleFilings)
+    const issue = story.issues.find((i) => i.id === 'annual-return-coverage')
+    expect(issue?.message).toContain('FY 2020-21')
+  })
+})
+
+describe('story milestones', () => {
+  it('says what happened beyond revenue and profit', () => {
+    const { sentences } = buildStoryFromPayload(sampleFilings).summary
+    expect(sentences.join(' ')).toContain('by allotting shares')
+    expect(sentences.join(' ')).toContain('registered 1 loan')
   })
 })

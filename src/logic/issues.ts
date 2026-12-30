@@ -624,7 +624,15 @@ function detectContextIssues(
   const explicitReturns = returns.filter((f) => !f.fyDerived)
   const derivedReturns = returns.filter((f) => f.fyDerived)
   const explicitReturnFys = [...new Set(explicitReturns.map((f) => f.financialYear!))].sort()
-  const withoutExplicitReturns = accountFys.filter((fy) => !explicitReturnFys.includes(fy)).sort()
+  // Cover every year in the accounts span, including years with no accounts.
+  const startYears = accountFys.map((fy) => Number(fy.slice(0, 4)))
+  const first = Math.min(...startYears)
+  const span = startYears.length ? Math.min(Math.max(...startYears) - first + 1, 100) : 0
+  const spanFys = Array.from(
+    { length: span },
+    (_, i) => `${first + i}-${String((first + i + 1) % 100).padStart(2, '0')}`,
+  )
+  const withoutExplicitReturns = spanFys.filter((fy) => !explicitReturnFys.includes(fy))
 
   if (returns.length > 0 && withoutExplicitReturns.length > 0) {
     const derivedNote =
