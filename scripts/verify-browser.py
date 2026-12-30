@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from playwright.sync_api import sync_playwright
 
@@ -16,7 +17,6 @@ def run():
 
         page.goto(URL, wait_until="networkidle")
         page.wait_for_selector("h1")
-        page.wait_for_selector("svg.recharts-surface")
         page.evaluate("document.documentElement.style.scrollBehavior = 'auto'")
 
         # 1. Sample story & conflict wording check
@@ -65,8 +65,23 @@ def run():
         print("Focused file label styles:", label_styles)
         assert label_styles["activeType"] == "file" and label_styles["borderColor"] == "rgb(15, 107, 102)"
 
-        # 5. Print completeness under BOTH Timeline=Accounts only and Issues=Check
+        # 5. Interactive tabs, YearExplorer, actionable issues, and Print completeness
+        page.get_by_role("tab", name="Financials").click()
+        page.wait_for_selector("svg.recharts-surface")
+        page.wait_for_timeout(150)
+        page.locator("section[aria-labelledby='charts-heading'] tbody tr", has_text="2023-24").click()
+        page.wait_for_timeout(150)
+        explorer_text = page.locator("#year-explorer").inner_text()
+        assert "FY 2023-24" in explorer_text and "as filed" in explorer_text.lower() and "corrected" in explorer_text.lower()
+
+        page.get_by_role("tab", name="Timeline").click()
         page.get_by_role("button", name="Accounts only (8)").click()
+        page.get_by_role("tab", name=re.compile(r"^Data checks")).click()
+        page.get_by_role("button", name="Inspect FY 2023-24 →").first.click()
+        page.wait_for_timeout(150)
+        assert page.locator("#year-explorer").is_visible()
+
+        page.get_by_role("tab", name=re.compile(r"^Data checks")).click()
         page.get_by_role("button", name="Check (1)").click()
         page.wait_for_timeout(150)
         page.emulate_media(media="print")
@@ -74,6 +89,7 @@ def run():
         print_metrics = page.evaluate("""() => ({
             timelineYears: [...document.querySelectorAll('section[aria-labelledby="timeline-heading"] > ol > li')].filter(el => getComputedStyle(el).display !== 'none').length,
             issuesCards: [...document.querySelectorAll('#issues ol > li')].filter(el => getComputedStyle(el).display !== 'none').length,
+            chartSvgs: [...document.querySelectorAll('svg.recharts-surface')].filter(el => getComputedStyle(el).display !== 'none').length,
             hasClientBriefDate: /Client Brief · /i.test(document.querySelector('header')?.innerText ?? ''),
             hasMcaNote: (document.querySelector('header')?.innerText ?? '').includes('MCA filings'),
             hasFullGapLabel: (document.body.innerText ?? '').includes('FY 2020-21: no accounts filed'),
@@ -81,6 +97,7 @@ def run():
         print("Print completeness metrics:", print_metrics)
         assert print_metrics["timelineYears"] == 9
         assert print_metrics["issuesCards"] == 9
+        assert print_metrics["chartSvgs"] >= 2
         assert print_metrics["hasClientBriefDate"] and print_metrics["hasMcaNote"]
         assert print_metrics["hasFullGapLabel"]
         page.emulate_media(media="screen")

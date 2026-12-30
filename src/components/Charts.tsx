@@ -71,6 +71,8 @@ function ChartTooltip({
 
 interface Props {
   story: Story
+  selectedFy?: string | null
+  onSelectYear?: (fy: string) => void
   onReady?: () => void
 }
 
@@ -101,7 +103,7 @@ function HatchDefs({ idPrefix }: { idPrefix: string }) {
   )
 }
 
-export function Charts({ story, onReady }: Props) {
+export function Charts({ story, selectedFy = null, onSelectYear, onReady }: Props) {
   const [showAll, setShowAll] = useState(false)
   const [mode, setMode] = useState<ChartMode>('corrected')
   useEffect(() => {
@@ -156,9 +158,16 @@ export function Charts({ story, onReady }: Props) {
   return (
     <section aria-labelledby="charts-heading" className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="charts-heading" className="scroll-mt-20 text-lg font-semibold">
-          Revenue and profit, year by year
-        </h2>
+        <div>
+          <h2 id="charts-heading" className="scroll-mt-20 text-lg font-semibold">
+            Revenue and profit, year by year
+          </h2>
+          {onSelectYear && (
+            <p className="no-print text-xs text-accent">
+              Tap any chart bar or table row to explore that year&apos;s figures, events, and original filings.
+            </p>
+          )}
+        </div>
         <p className="text-xs text-muted">All figures in ₹ lakh (100 lakh = 1 crore)</p>
       </div>
 
@@ -262,7 +271,16 @@ export function Charts({ story, onReady }: Props) {
                   label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
                 />
               ))}
-              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+              <Bar
+                dataKey="value"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={48}
+                className={onSelectYear ? 'cursor-pointer' : undefined}
+                onClick={(entry) => {
+                  const pt = entry as unknown as ChartPoint | undefined
+                  if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
+                }}
+              >
                 {revenuePoints.map((point) => renderBar(point, 'revenue', 'rev'))}
               </Bar>
             </BarChart>
@@ -296,7 +314,16 @@ export function Charts({ story, onReady }: Props) {
                   label={{ value: 'no accounts', position: 'insideTop', fill: '#5c6a7d', fontSize: 10 }}
                 />
               ))}
-              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+              <Bar
+                dataKey="value"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={48}
+                className={onSelectYear ? 'cursor-pointer' : undefined}
+                onClick={(entry) => {
+                  const pt = entry as unknown as ChartPoint | undefined
+                  if (pt?.fy && onSelectYear) onSelectYear(pt.fy)
+                }}
+              >
                 {profitPoints.map((point) => renderBar(point, 'profit', 'profit'))}
               </Bar>
             </BarChart>
@@ -323,8 +350,15 @@ export function Charts({ story, onReady }: Props) {
             {visible.map((row) => (
               <tr
                 key={row.fy}
-                className={`border-b border-line last:border-0 transition-colors hover:bg-paper/60 ${
-                  row.status === 'missing' ? 'bg-paper/40' : ''
+                onClick={() => onSelectYear?.(row.fy)}
+                className={`border-b border-line last:border-0 transition-colors ${
+                  onSelectYear ? 'cursor-pointer hover:bg-accentSoft/40' : 'hover:bg-paper/60'
+                } ${
+                  selectedFy === row.fy
+                    ? 'bg-accentSoft/60'
+                    : row.status === 'missing'
+                      ? 'bg-paper/40'
+                      : ''
                 }`}
               >
                 <td className="px-4 py-3 font-medium sm:px-6">

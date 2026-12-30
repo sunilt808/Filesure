@@ -6,9 +6,18 @@ interface SummaryProps {
   isCustom: boolean
   chartsReady?: boolean
   onDownload: () => void
+  onInspectYear?: (fy: string) => void
+  onOpenChecks?: (issueId?: string) => void
 }
 
-export function Summary({ story, isCustom, chartsReady = true, onDownload }: SummaryProps) {
+export function Summary({
+  story,
+  isCustom,
+  chartsReady = true,
+  onDownload,
+  onInspectYear,
+  onOpenChecks,
+}: SummaryProps) {
   const { summary } = story
   const latestProfitIsLoss =
     summary.latestProfitLakh !== null && summary.latestProfitLakh < 0
@@ -147,17 +156,53 @@ export function Summary({ story, isCustom, chartsReady = true, onDownload }: Sum
         {story.issues.some((i) => i.severity === 'high') && (
           <div className="mt-5 rounded-xl border border-line bg-paper p-3.5">
             <h3 className="text-sm font-semibold">Check these before relying on the figures</h3>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
               {story.issues
                 .filter((i) => i.severity === 'high')
                 .slice(0, 3)
                 .map((i) => (
-                  <li key={i.id} className="break-words">{i.message}</li>
+                  <li key={i.id} className="break-words">
+                    {i.fy && onInspectYear ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspectYear(i.fy!)}
+                        className="text-left hover:text-accent"
+                      >
+                        <span>{i.message}</span>
+                        <span className="no-print ml-1.5 inline-block text-xs font-medium text-accent underline">
+                          Inspect FY {i.fy} →
+                        </span>
+                      </button>
+                    ) : onOpenChecks ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChecks(i.id)}
+                        className="text-left hover:text-accent"
+                      >
+                        <span>{i.message}</span>
+                        <span className="no-print ml-1.5 inline-block text-xs font-medium text-accent underline">
+                          View check →
+                        </span>
+                      </button>
+                    ) : (
+                      i.message
+                    )}
+                  </li>
                 ))}
             </ul>
-            <a href="#issues" className="no-print mt-1 inline-flex min-h-[44px] items-center text-sm font-medium text-accent underline">
-              See how each one was handled
-            </a>
+            {onOpenChecks ? (
+              <button
+                type="button"
+                onClick={() => onOpenChecks()}
+                className="no-print mt-1 inline-flex min-h-[44px] items-center text-sm font-medium text-accent underline"
+              >
+                See how each one was handled
+              </button>
+            ) : (
+              <a href="#issues" className="no-print mt-1 inline-flex min-h-[44px] items-center text-sm font-medium text-accent underline">
+                See how each one was handled
+              </a>
+            )}
           </div>
         )}
 

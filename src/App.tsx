@@ -9,6 +9,9 @@ import { Logo } from './components/Logo'
 import { RawList } from './components/RawList'
 import { Summary } from './components/Summary'
 import { Timeline } from './components/Timeline'
+import { YearExplorer } from './components/YearExplorer'
+
+type StoryTab = 'overview' | 'financials' | 'timeline' | 'checks'
 
 const Charts = lazy(() => import('./components/Charts').then((m) => ({ default: m.Charts })))
 
@@ -37,6 +40,8 @@ export default function App() {
   const [chartsReady, setChartsReady] = useState(false)
   const [revealedIssueId, setRevealedIssueId] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
+  const [activeTab, setActiveTab] = useState<StoryTab>('overview')
+  const [selectedFy, setSelectedFy] = useState<string | null>(null)
 
   useEffect(() => {
     if (!revealedIssueId) return
@@ -85,6 +90,8 @@ export default function App() {
         setIsCustom(true)
         setIssueFilter('all')
         setIssuePage(0)
+        setActiveTab('overview')
+        setSelectedFy(null)
         setAnalyzing(false)
         if (window.location.hash !== '#/analysis') {
           window.location.hash = '#/analysis'
@@ -103,6 +110,8 @@ export default function App() {
     setIsCustom(false)
     setIssueFilter('all')
     setIssuePage(0)
+    setActiveTab('overview')
+    setSelectedFy(null)
     if (window.location.hash === '#/analysis') {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
@@ -110,6 +119,7 @@ export default function App() {
   }
 
   function handleRevealIssue(issueId: string) {
+    setActiveTab('checks')
     setIssueFilter('all')
     const idx = story.issues.findIndex((i) => i.id === issueId)
     if (idx >= 0) {
@@ -117,9 +127,36 @@ export default function App() {
     }
     setRevealedIssueId(issueId)
     window.requestAnimationFrame(() => {
-      document.getElementById(`issue-${issueId}`)?.scrollIntoView({ behavior: 'smooth' })
+      window.requestAnimationFrame(() => {
+        document.getElementById(`issue-${issueId}`)?.scrollIntoView({ behavior: 'smooth' })
+      })
     })
   }
+
+  function handleInspectYear(fy: string) {
+    setSelectedFy(fy)
+    setActiveTab('financials')
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        document.getElementById('year-explorer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      })
+    })
+  }
+
+  function handleOpenChecks(issueId?: string) {
+    if (issueId) {
+      handleRevealIssue(issueId)
+      return
+    }
+    setActiveTab('checks')
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        document.getElementById('issues')?.scrollIntoView({ behavior: 'smooth' })
+      })
+    })
+  }
+
+  const selectedYearRow = selectedFy ? story.years.find((y) => y.fy === selectedFy) ?? null : null
 
   return (
     <div className="min-h-screen bg-paper text-ink">
@@ -135,18 +172,25 @@ export default function App() {
           <div className="flex items-center gap-2 text-xs font-medium text-muted sm:gap-4">
             {story.hasFilings && (
               <>
-                <a href="#story-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
-                  Summary
-                </a>
-                <a href="#charts-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
-                  Financials
-                </a>
-                <a href="#timeline-heading" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
-                  Timeline
-                </a>
-                <a href="#issues" className="hidden min-h-[44px] items-center px-1 hover:text-accent sm:inline-flex">
-                  Data audit
-                </a>
+                {(
+                  [
+                    ['overview', 'Overview'],
+                    ['financials', 'Financials'],
+                    ['timeline', 'Timeline'],
+                    ['checks', 'Data checks'],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setActiveTab(tab)}
+                    className={`hidden min-h-[44px] items-center px-1 transition-colors hover:text-accent sm:inline-flex ${
+                      activeTab === tab ? 'font-semibold text-accent' : ''
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
                 <a href="#load-data" className="inline-flex min-h-[44px] items-center px-1 hover:text-accent">
                   Load JSON
                 </a>
@@ -203,40 +247,101 @@ export default function App() {
                 </div>
               </div>
             )}
-            <Summary
-              story={story}
-              isCustom={isCustom}
-              chartsReady={chartsReady}
-              onDownload={() => downloadJson(rawText)}
-            />
-            <div id="charts">
-              <Suspense
-                fallback={
-                  <div
-                    className="h-96 animate-pulse rounded-2xl border border-line bg-white p-6 text-sm text-muted"
-                    role="status"
+            <div
+              role="tablist"
+              aria-label="Company story sections"
+              className="no-print grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white p-1.5 shadow-sm sm:flex sm:flex-wrap"
+            >
+              {(
+                [
+                  ['overview', 'Overview'],
+                  ['financials', 'Financials'],
+                  ['timeline', 'Timeline'],
+                  ['checks', `Data checks (${story.summary.issueCount})`],
+                ] as const
+              ).map(([tab, label]) => {
+                const active = activeTab === tab
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(tab)}
+                    className={`min-h-[44px] flex-1 rounded-xl px-3.5 text-sm font-medium transition-colors ${
+                      active
+                        ? 'bg-accent text-white shadow-sm'
+                        : 'text-ink hover:bg-paper'
+                    }`}
                   >
-                    Loading charts…
-                  </div>
-                }
-              >
-                <Charts story={story} onReady={() => setChartsReady(true)} />
-              </Suspense>
+                    {label}
+                  </button>
+                )
+              })}
             </div>
-            <Timeline story={story} onRevealIssue={handleRevealIssue} />
-            <Issues
-              issues={story.issues}
-              invalidRecords={story.invalidRecords}
-              filter={issueFilter}
-              onFilterChange={(next) => {
-                setIssueFilter(next)
-                setIssuePage(0)
-              }}
-              page={issuePage}
-              onPageChange={setIssuePage}
-              revealedIssueId={revealedIssueId}
-            />
-            <RawList story={story} />
+
+            <div className={activeTab === 'overview' ? 'space-y-8' : 'hidden print:block print:space-y-8'}>
+              <Summary
+                story={story}
+                isCustom={isCustom}
+                chartsReady={chartsReady}
+                onDownload={() => downloadJson(rawText)}
+                onInspectYear={handleInspectYear}
+                onOpenChecks={handleOpenChecks}
+              />
+              <RawList story={story} />
+            </div>
+
+            <div className={activeTab === 'financials' ? 'space-y-6' : 'hidden print:block print:space-y-6'}>
+              <div id="charts">
+                <Suspense
+                  fallback={
+                    <div
+                      className="h-96 animate-pulse rounded-2xl border border-line bg-white p-6 text-sm text-muted"
+                      role="status"
+                    >
+                      Loading charts…
+                    </div>
+                  }
+                >
+                  <Charts
+                    story={story}
+                    selectedFy={selectedFy}
+                    onSelectYear={(fy) => setSelectedFy((prev) => (prev === fy ? null : fy))}
+                    onReady={() => setChartsReady(true)}
+                  />
+                </Suspense>
+              </div>
+              {selectedYearRow && (
+                <YearExplorer
+                  story={story}
+                  row={selectedYearRow}
+                  onClose={() => setSelectedFy(null)}
+                  onOpenIssue={handleRevealIssue}
+                />
+              )}
+            </div>
+
+            <div className={activeTab === 'timeline' ? '' : 'hidden print:block'}>
+              <Timeline story={story} onRevealIssue={handleRevealIssue} />
+            </div>
+
+            <div className={activeTab === 'checks' ? '' : 'hidden print:block'}>
+              <Issues
+                issues={story.issues}
+                years={story.years}
+                invalidRecords={story.invalidRecords}
+                filter={issueFilter}
+                onFilterChange={(next) => {
+                  setIssueFilter(next)
+                  setIssuePage(0)
+                }}
+                page={issuePage}
+                onPageChange={setIssuePage}
+                revealedIssueId={revealedIssueId}
+                onInspectYear={handleInspectYear}
+              />
+            </div>
           </>
         ) : (
           <section className="rounded-2xl border border-line bg-white p-6 text-center shadow-sm">

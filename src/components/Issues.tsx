@@ -1,4 +1,5 @@
-import type { InvalidRecord, Issue } from '../logic/types'
+import type { InvalidRecord, Issue, YearRow } from '../logic/types'
+import { formatLakhExact } from '../logic/format'
 import {
   computeIssueCounts,
   filterIssues,
@@ -14,12 +15,14 @@ const MAX_INLINE_FILING_IDS = 15
 
 interface IssuesProps {
   issues: Issue[]
+  years?: YearRow[]
   invalidRecords?: InvalidRecord[]
   filter: IssueFilter
   onFilterChange: (filter: IssueFilter) => void
   page: number
   onPageChange: (page: number) => void
   revealedIssueId?: string | null
+  onInspectYear?: (fy: string) => void
 }
 
 const severityText: Record<Issue['severity'], string> = {
@@ -30,13 +33,16 @@ const severityText: Record<Issue['severity'], string> = {
 
 export function Issues({
   issues,
+  years = [],
   invalidRecords = [],
   filter,
   onFilterChange,
   page,
   onPageChange,
   revealedIssueId = null,
+  onInspectYear,
 }: IssuesProps) {
+  const yearByFy = new Map(years.map((y) => [y.fy, y]))
   const hasUnplaced = invalidRecords.length > 0
   const counts = computeIssueCounts(issues, invalidRecords)
   const allCount = counts.all
@@ -151,6 +157,8 @@ export function Issues({
                   const shownIds = issue.filingIds.slice(0, MAX_INLINE_FILING_IDS)
                   const extraIds = issue.filingIds.length - shownIds.length
                   const isHighlighted = revealedIssueId === issue.id
+                  const targetRow = issue.fy ? yearByFy.get(issue.fy) : undefined
+                  const correction = targetRow?.correction ?? null
                   return (
                     <li
                       key={issue.id}
@@ -159,20 +167,31 @@ export function Issues({
                         onScreen ? '' : 'hidden print:block'
                       } ${isHighlighted ? 'ring-2 ring-accent ring-offset-2' : ''}`}
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            issue.severity === 'high'
-                              ? 'bg-lossSoft text-loss'
-                              : issue.severity === 'medium'
-                                ? 'bg-accentSoft text-accent'
-                                : 'bg-paper text-muted'
-                          }`}
-                        >
-                          {severityText[issue.severity]}
-                        </span>
-                        <span className="text-xs font-medium text-accent">{issueBadge(issue)}</span>
-                        {issue.fy && <span className="text-xs text-muted">FY {issue.fy}</span>}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              issue.severity === 'high'
+                                ? 'bg-lossSoft text-loss'
+                                : issue.severity === 'medium'
+                                  ? 'bg-accentSoft text-accent'
+                                  : 'bg-paper text-muted'
+                            }`}
+                          >
+                            {severityText[issue.severity]}
+                          </span>
+                          <span className="text-xs font-medium text-accent">{issueBadge(issue)}</span>
+                          {issue.fy && <span className="text-xs text-muted">FY {issue.fy}</span>}
+                        </div>
+                        {targetRow && onInspectYear && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectYear(targetRow.fy)}
+                            className="no-print min-h-[44px] rounded-lg border border-line bg-paper px-3 text-xs font-medium text-accent hover:bg-accentSoft"
+                          >
+                            Inspect FY {targetRow.fy} →
+                          </button>
+                        )}
                       </div>
                       <p className="mt-2 min-w-0 text-base font-medium [overflow-wrap:anywhere]">
                         {issue.message}
@@ -180,6 +199,28 @@ export function Issues({
                       <p className="mt-1 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
                         {issue.handling}
                       </p>
+                      {correction && targetRow && (
+                        <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-line/60 bg-paper p-3 text-xs sm:grid-cols-2">
+                          <div>
+                            <span className="font-semibold uppercase tracking-wide text-muted">
+                              As filed ({correction.fromUnit})
+                            </span>
+                            <p className="tabular mt-0.5 font-medium text-ink">
+                              Rev {formatLakhExact(correction.filedRevenueLakh)} · Profit{' '}
+                              {formatLakhExact(correction.filedProfitLakh)}
+                            </p>
+                          </div>
+                          <div>
+                            <span className="font-semibold uppercase tracking-wide text-accent">
+                              Corrected ({correction.toUnit})
+                            </span>
+                            <p className="tabular mt-0.5 font-medium text-ink">
+                              Rev {formatLakhExact(targetRow.revenueLakh)} · Profit{' '}
+                              {formatLakhExact(targetRow.profitLakh)}
+                            </p>
+                          </div>
+                        </div>
+                      )}
                       {shownIds.length > 0 && (
                         <p className="mt-2 min-w-0 break-all text-xs text-muted">
                           Filings: {shownIds.join(', ')}
