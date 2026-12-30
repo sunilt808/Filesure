@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import sampleFilings from '../data/filings.json'
+import messySampleRaw from '../data/messy-sample.json?raw'
 import expectedValues from '../data/expected_values.json'
 import { buildStoryFromPayload, buildStoryFromText } from './story'
 import { formatInrCompact, formatLakh } from './format'
@@ -7,7 +8,14 @@ import { hasRevisionNote } from './issues'
 import { pairLoans } from './loans'
 import { classifyForm, convertToLakh, deriveFinancialYear, parseFilingDate } from './normalise'
 import { parseFilingsInput } from './parse'
-import { describeEvent, selectChartTicks } from './view'
+import {
+  chartSeriesPoints,
+  computePerShareInr,
+  describeEvent,
+  filterIssues,
+  filterTimelineYears,
+  selectChartTicks,
+} from './view'
 
 type ExpectedRow = (typeof expectedValues)[number]
 
@@ -421,5 +429,79 @@ describe('Phase 1 regression fixes (P1.1 - P1.9)', () => {
     })
     expect(endpointDrop.issues.some((i) => i.id.startsWith('suspected-unit-'))).toBe(true)
     expect(endpointDrop.years.find((y) => y.fy === '2024-25')?.correction).toBeNull()
+  })
+})
+
+describe('Phase 2 features (P2.1 - P2.6)', () => {
+  it('P2.1: summarizes loan statuses matching pairLoans and hides when no loans', () => {
+    const s = sampleStory()
+    expect(s.loans.counts.conflict).toBe(1)
+    expect(s.loans.items[0].status).toBe('Date conflict — verify')
+
+    const noLoans = buildStoryFromPayload({
+      company: 'No Loans Co',
+      filings: [
+        { id: 'A1', form: 'Accounts', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 100, profit: 10 },
+      ],
+    })
+    expect(noLoans.loans.items).toHaveLength(0)
+    expect(noLoans.loans.unmatchedCount).toBe(0)
+  })
+
+  it('P2.2: computes capital ownership strip and handles zero-share allotments safely', () => {
+    const s = sampleStory()
+    expect(s.capitalOwnership.incorporation?.capitalInr).toBe(100_000)
+    expect(s.capitalOwnership.allotments[0].perShareInr).toBe(300)
+    expect(s.capitalOwnership.shareholderTrail.map((t) => t.count)).toEqual([2, 2, 5])
+    expect(computePerShareInr(100_000, 0)).toBeNull()
+    expect(computePerShareInr(null, 1000)).toBeNull()
+  })
+
+  it('P2.3: filters issues by severity cleanly', () => {
+    const s = sampleStory()
+    const highs = filterIssues(s.issues, 'high')
+    const checks = filterIssues(s.issues, 'medium')
+    const notes = filterIssues(s.issues, 'low')
+    expect(highs.length + checks.length + notes.length).toBe(s.issues.length)
+    expect(highs.every((i) => i.severity === 'high')).toBe(true)
+  })
+
+  it('P2.4: maps chart series points for corrected vs asFiled modes', () => {
+    const s = sampleStory()
+    const corrected = chartSeriesPoints(s.years, 'revenue', 'corrected')
+    const asFiled = chartSeriesPoints(s.years, 'revenue', 'asFiled')
+    const c23 = corrected.find((p) => p.fy === '2023-24')!
+    const a23 = asFiled.find((p) => p.fy === '2023-24')!
+    expect(c23.value).toBe(891)
+    expect(c23.corrected).toBe(true)
+    expect(a23.value).toBe(8.91)
+    expect(a23.corrected).toBe(false)
+  })
+
+  it('P2.5: filters timeline years by accounts and governance using formKind', () => {
+    const mca = buildStoryFromPayload({
+      company: 'MCA Filter Co',
+      filings: [
+        { id: 'F1', form: 'AOC-4', filed: '2023-10-01', financial_year: '2022-23', unit: 'lakhs', revenue: 100, profit: 10 },
+        { id: 'F2', form: 'CHG-1', filed: '2024-05-01', lender: 'SBI', amount_inr: 1_000_000 },
+        { id: 'F3', form: 'MGT-7', filed: '2024-11-01', financial_year: '2023-24', shareholders: 3 },
+      ],
+    })
+    expect(filterTimelineYears(mca.years, 'accounts').map((y) => y.fy)).toEqual(['2022-23'])
+    expect(filterTimelineYears(mca.years, 'governance').map((y) => y.fy)).toEqual(['2023-24', '2024-25'])
+  })
+
+  it('P2.6: loads messy-sample.json cleanly with unit correction, loans, capital, invalid record, and unique issue ids', () => {
+    const messy = buildStoryFromText(messySampleRaw)
+    expect(messy.hasFilings).toBe(true)
+    expect(messy.company).toBe('Sunrise Agro Components Pvt Ltd')
+    expect(messy.note).toContain('Demo sample')
+    expect(messy.years.some((y) => y.correction !== null)).toBe(true)
+    expect(messy.loans.items.length).toBeGreaterThanOrEqual(2)
+    expect(messy.capitalOwnership.allotments.length).toBeGreaterThanOrEqual(2)
+    expect(messy.invalidRecords.length).toBeGreaterThanOrEqual(1)
+    expect(messy.issues.length).toBeGreaterThan(0)
+    const ids = messy.issues.map((i) => i.id)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })

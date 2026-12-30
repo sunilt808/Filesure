@@ -1,5 +1,5 @@
-import { formatLakh } from '../logic/format'
-import type { Story } from '../logic/types'
+import { formatInr, formatInrCompact, formatLakh, formatShortDate } from '../logic/format'
+import type { LoanStatus, Story } from '../logic/types'
 
 interface SummaryProps {
   story: Story
@@ -120,7 +120,171 @@ export function Summary({ story, isCustom, onDownload }: SummaryProps) {
             </dd>
           </div>
         </dl>
+
+        <CapitalOwnershipSection story={story} />
+        <LoansStatusSection story={story} />
       </section>
     </header>
+  )
+}
+
+function CapitalOwnershipSection({ story }: { story: Story }) {
+  const { incorporation, allotments, totalRaisedInr, shareholderTrail } = story.capitalOwnership
+  if (!incorporation && allotments.length === 0 && shareholderTrail.length === 0) {
+    return null
+  }
+  const shownAllotments = allotments.slice(0, 3)
+  const extraAllotments = allotments.length - shownAllotments.length
+
+  return (
+    <div className="mt-5 border-t border-line pt-5">
+      <h3 className="text-sm font-semibold text-ink">Capital &amp; ownership</h3>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="min-w-0 rounded-xl border border-line/60 bg-paper p-3.5">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            Incorporation capital
+          </p>
+          {incorporation && incorporation.capitalInr !== null ? (
+            <>
+              <p className="tabular mt-1 text-base font-semibold text-ink">
+                {formatInr(incorporation.capitalInr)}
+              </p>
+              <p className="text-xs text-muted">
+                {formatInrCompact(incorporation.capitalInr)} · {formatShortDate(incorporation.date)}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-xs text-muted">Not stated in this file.</p>
+          )}
+        </div>
+
+        <div className="min-w-0 rounded-xl border border-line/60 bg-paper p-3.5">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            Share allotment raises
+          </p>
+          {allotments.length > 0 ? (
+            <>
+              <p className="tabular mt-1 text-base font-semibold text-ink">
+                {totalRaisedInr !== null ? formatInr(totalRaisedInr) : 'Amount not stated'}
+              </p>
+              <ul className="mt-1 space-y-1 text-xs text-muted">
+                {shownAllotments.map((a, idx) => (
+                  <li key={`${a.id}-${idx}`} className="min-w-0 [overflow-wrap:anywhere]">
+                    {a.shares !== null ? `${a.shares.toLocaleString('en-IN')} shares` : 'Shares'}
+                    {a.raisedInr !== null ? ` · ${formatInr(a.raisedInr)}` : ''}
+                    {a.perShareInr !== null
+                      ? ` (₹${a.perShareInr}/sh)`
+                      : ' (per-share price not stated)'}
+                    {` · ${formatShortDate(a.date)}`}
+                  </li>
+                ))}
+                {extraAllotments > 0 && (
+                  <li className="text-xs font-medium text-accent">
+                    + {extraAllotments} more (see timeline)
+                  </li>
+                )}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-1 text-xs text-muted">Not stated in this file.</p>
+          )}
+        </div>
+
+        <div className="min-w-0 rounded-xl border border-line/60 bg-paper p-3.5">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            Shareholder progression
+          </p>
+          {shareholderTrail.length > 0 ? (
+            <>
+              <p className="tabular mt-1 flex flex-wrap items-center gap-x-1.5 text-base font-semibold text-ink">
+                {shareholderTrail.map((s, idx) => (
+                  <span key={`${s.id}-${s.fy}-${idx}`} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && <span className="text-muted">→</span>}
+                    <span>{s.count}</span>
+                  </span>
+                ))}
+              </p>
+              <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
+                {shareholderTrail.map((s, idx) => (
+                  <span key={`${s.id}-fy-${idx}`}>FY {s.fy.slice(2)}</span>
+                ))}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-xs text-muted">Not stated in this file.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const loanBadgeClass: Record<LoanStatus, string> = {
+  Repaid: 'bg-accentSoft text-accent',
+  Open: 'bg-paper text-ink border border-line',
+  'Date conflict — verify': 'bg-lossSoft text-loss',
+}
+
+function LoansStatusSection({ story }: { story: Story }) {
+  const { items, counts, unmatchedCount } = story.loans
+  if (items.length === 0 && unmatchedCount === 0) {
+    return null
+  }
+
+  return (
+    <div className="mt-5 border-t border-line pt-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-ink">Loans &amp; charges</h3>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded-full bg-paper px-2.5 py-0.5 font-medium text-ink">
+            Open: {counts.open}
+          </span>
+          <span className="rounded-full bg-accentSoft px-2.5 py-0.5 font-medium text-accent">
+            Repaid: {counts.repaid}
+          </span>
+          {counts.conflict > 0 && (
+            <span className="rounded-full bg-lossSoft px-2.5 py-0.5 font-medium text-loss">
+              Date conflict — verify: {counts.conflict}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {items.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {items.map((item) => (
+            <li
+              key={item.key}
+              className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-line/60 bg-paper px-3.5 py-2.5 text-sm"
+            >
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <span className="font-medium text-ink">{item.lenderLabel}</span>
+                <span className="text-muted"> · {item.amountLabel}</span>
+                <p className="mt-0.5 text-xs text-muted">
+                  Registered {formatShortDate(item.regDate)} ({item.regId})
+                  {item.payDate && item.payId
+                    ? ` · Repaid ${formatShortDate(item.payDate)} (${item.payId})`
+                    : ''}
+                </p>
+              </div>
+              <span
+                className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${loanBadgeClass[item.status]}`}
+              >
+                {item.status}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {unmatchedCount > 0 && (
+        <p className="mt-2 text-xs text-muted">
+          {unmatchedCount} repayment{unmatchedCount === 1 ? '' : 's'} with no prior registration in this file.
+        </p>
+      )}
+      <p className="mt-2 text-xs text-muted">
+        Matched by lender name and exact amount in filing order. Verify against MCA charge register (CHG-1 / CHG-4).
+      </p>
+    </div>
   )
 }

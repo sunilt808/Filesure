@@ -1,0 +1,135 @@
+{
+  "company": "Sunrise Agro Components Pvt Ltd",
+  "note": "Demo sample with deliberately messy filings for testing error handling and data corrections.",
+  "filings": [
+    {
+      "id": "SA-001",
+      "form": "Incorporation",
+      "filed": "2020-06-15",
+      "financial_year": null,
+      "directors": ["Rohan Kulkarni", "Anita Deshmukh"],
+      "capital_inr": 500000
+    },
+    {
+      "id": "SA-002",
+      "form": "AOC-4",
+      "filed": "2021-10-25",
+      "financial_year": "2020-21",
+      "unit": "lakhs",
+      "revenue": 145.0,
+      "profit": 11.2
+    },
+    {
+      "id": "SA-003",
+      "form": "MGT-7",
+      "filed": "12/08/2021",
+      "financial_year": "2020-21",
+      "shareholders": 3
+    },
+    {
+      "id": "SA-004",
+      "form": "Share allotment",
+      "filed": "2021-11-10",
+      "financial_year": null,
+      "shares": 25000,
+      "raised_inr": 2500000
+    },
+    {
+      "id": "SA-005",
+      "form": "Loan registered",
+      "filed": "2022-01-18",
+      "financial_year": null,
+      "lender": "Kotak Bank",
+      "amount_inr": 4000000
+    },
+    {
+      "id": "SA-006",
+      "form": "Accounts",
+      "filed": "2022-10-30",
+      "financial_year": "2021-22",
+      "unit": "lakhs",
+      "revenue": 280.5,
+      "profit": 24.0
+    },
+    {
+      "id": "SA-007",
+      "form": "Loan repaid",
+      "filed": "2022-12-05",
+      "financial_year": null,
+      "lender": "Kotak Bank ",
+      "amount_inr": 4000000
+    },
+    {
+      "id": "SA-008",
+      "form": "MGT-7A",
+      "filed": "2022-11-28",
+      "financial_year": "2021-22",
+      "shareholders": 4
+    },
+    {
+      "id": "SA-009",
+      "form": "Accounts",
+      "filed": "2024-10-28",
+      "financial_year": "2023-24",
+      "unit": "lakhs",
+      "revenue": 4.2,
+      "profit": 0.38
+    },
+    {
+      "id": "SA-010",
+      "form": "Loan repaid",
+      "filed": "2023-05-12",
+      "financial_year": null,
+      "lender": "Kotak Bank",
+      "amount_inr": 7500000
+    },
+    {
+      "id": "SA-011",
+      "form": "Loan registered",
+      "filed": "2024-02-14",
+      "financial_year": null,
+      "lender": "Kotak Bank",
+      "amount_inr": 7500000
+    },
+    {
+      "id": "SA-012",
+      "form": "Share allotment",
+      "filed": "2024-03-01",
+      "financial_year": null,
+      "shares": 10000,
+      "raised_inr": 2000000
+    },
+    {
+      "id": "SA-013",
+      "form": "Accounts",
+      "filed": "2025-10-29",
+      "financial_year": "2024-25",
+      "unit": "lakhs",
+      "revenue": 540.0,
+      "profit": 51.0
+    },
+    {
+      "id": "SA-014",
+      "form": "Annual return",
+      "filed": "2025-11-24",
+      "financial_year": "2024-25",
+      "shareholders": 6
+    },
+    {
+      "id": "SA-014",
+      "form": "Annual return",
+      "filed": "2025-11-24",
+      "financial_year": "2024-25",
+      "shareholders": 6
+    },
+    {
+      "id": "BAD-1",
+      "form": "Accounts",
+      "filed": "32/13/2022",
+      "financial_year": "2022-23",
+      "unit": "lakhs",
+      "revenue": 100,
+      "profit": 10
+    }
+  ]
+}

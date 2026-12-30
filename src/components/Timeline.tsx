@@ -1,13 +1,25 @@
+import { useEffect, useMemo, useState } from 'react'
 import { formatLakh, formatPct } from '../logic/format'
 import { pairLoans } from '../logic/loans'
 import type { Issue, Story, YearRow } from '../logic/types'
-import { describeEvent, issueBadge } from '../logic/view'
+import {
+  describeEvent,
+  filterTimelineYears,
+  issueBadge,
+  type TimelineFilter,
+} from '../logic/view'
 
 interface TimelineProps {
   story: Story
+  onRevealIssue?: (issueId: string) => void
 }
 
-export function Timeline({ story }: TimelineProps) {
+export function Timeline({ story, onRevealIssue }: TimelineProps) {
+  const [filter, setFilter] = useState<TimelineFilter>('all')
+  useEffect(() => {
+    setFilter('all')
+  }, [story])
+
   const issuesById = new Map<string, Issue>(story.issues.map((i) => [i.id, i]))
   const { pairs } = pairLoans(story.events)
   const doubtfulFilingUids = new Set(
@@ -18,29 +30,86 @@ export function Timeline({ story }: TimelineProps) {
     ? `${Number(partYearFy.slice(0, 4)) + 1}-${String((Number(partYearFy.slice(0, 4)) + 2) % 100).padStart(2, '0')}`
     : null
 
+  const accountsYears = useMemo(() => filterTimelineYears(story.years, 'accounts'), [story.years])
+  const governanceYears = useMemo(() => filterTimelineYears(story.years, 'governance'), [story.years])
+  const visibleYears = useMemo(() => filterTimelineYears(story.years, filter), [story.years, filter])
+  const emptyLabel = filter === 'accounts' ? 'accounts' : 'loans or governance'
+
   return (
     <section aria-labelledby="timeline-heading" className="space-y-4">
-      <div>
-        <h2 id="timeline-heading" className="scroll-mt-20 text-lg font-semibold">
-          Year by year
-        </h2>
-        <p className="text-sm text-muted">
-          Accounts and company events together, in FY order (April to March).
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 id="timeline-heading" className="scroll-mt-20 text-lg font-semibold">
+            Year by year
+          </h2>
+          <p className="text-sm text-muted">
+            Accounts and company events together, in FY order (April to March).
+          </p>
+        </div>
+        <p className="text-xs text-muted">
+          Showing {visibleYears.length} of {story.years.length} financial years
         </p>
       </div>
 
-      <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:pl-6">
-        {story.years.map((row, index) => (
-          <TimelineCard
-            key={row.fy}
-            row={row}
-            previousStatus={index > 0 ? story.years[index - 1].status : null}
-            issuesById={issuesById}
-            doubtfulFilingUids={doubtfulFilingUids}
-            partYearFy={partYearNextFy === row.fy ? partYearFy : null}
-          />
-        ))}
-      </ol>
+      {story.years.length > 0 && (
+        <div
+          role="group"
+          aria-label="Filter timeline by filing type"
+          className="no-print flex flex-wrap gap-2"
+        >
+          {(
+            [
+              { value: 'all', label: `All (${story.years.length})` },
+              { value: 'accounts', label: `Accounts only (${accountsYears.length})` },
+              { value: 'governance', label: `Loans & Governance (${governanceYears.length})` },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={filter === opt.value}
+              onClick={() => setFilter(opt.value)}
+              className={`min-h-[44px] rounded-full border px-4 text-sm font-medium transition ${
+                filter === opt.value
+                  ? 'border-accent bg-accent text-white'
+                  : 'border-line bg-white text-ink hover:bg-paper'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visibleYears.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-white p-5 text-sm text-muted shadow-sm">
+          <p>No {emptyLabel} events in this file.</p>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className="mt-3 min-h-[44px] rounded-lg border border-line bg-paper px-4 text-sm font-medium text-accent hover:bg-accentSoft"
+          >
+            Show all years
+          </button>
+        </div>
+      ) : (
+        <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:pl-6">
+          {visibleYears.map((row) => {
+            const origIdx = story.years.findIndex((y) => y.fy === row.fy)
+            return (
+              <TimelineCard
+                key={row.fy}
+                row={row}
+                previousStatus={origIdx > 0 ? story.years[origIdx - 1].status : null}
+                issuesById={issuesById}
+                doubtfulFilingUids={doubtfulFilingUids}
+                partYearFy={partYearNextFy === row.fy ? partYearFy : null}
+                onRevealIssue={onRevealIssue}
+              />
+            )
+          })}
+        </ol>
+      )}
     </section>
   )
 }
@@ -51,12 +120,14 @@ function TimelineCard({
   issuesById,
   doubtfulFilingUids,
   partYearFy,
+  onRevealIssue,
 }: {
   row: YearRow
   previousStatus: YearRow['status'] | null
   issuesById: Map<string, Issue>
   doubtfulFilingUids: Set<string>
   partYearFy: string | null
+  onRevealIssue?: (issueId: string) => void
 }) {
   const badIssues = row.issueIds
     .map((id) => issuesById.get(id))
@@ -82,6 +153,12 @@ function TimelineCard({
           <a
             key={issue.id}
             href={`#issue-${issue.id}`}
+            onClick={(e) => {
+              if (onRevealIssue) {
+                e.preventDefault()
+                onRevealIssue(issue.id)
+              }
+            }}
             className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 sm:min-h-[32px] ${
               issue.severity === 'high'
                 ? 'bg-lossSoft text-loss'

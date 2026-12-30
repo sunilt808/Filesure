@@ -1,8 +1,12 @@
 import { formatLakh, formatPct, formatShortDate, roundTo } from './format'
 import { resolveFilings } from './issues'
+import { summarizeLoans } from './loans'
 import { normaliseFilings } from './normalise'
 import { parseFilingsInput } from './parse'
+import { computePerShareInr } from './view'
 import type {
+  CapitalAllotment,
+  CapitalOwnership,
   FilingPayload,
   Issue,
   NormalisedFiling,
@@ -153,6 +157,72 @@ function buildSummary(
   }
 }
 
+function buildCapitalOwnership(filings: NormalisedFiling[]): CapitalOwnership {
+  const inc = filings
+    .filter((f) => f.kind === 'incorporation')
+    .sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))[0] ?? null
+
+  const incorporation = inc
+    ? {
+        date: inc.filed,
+        capitalInr:
+          typeof inc.fields.capital_inr === 'number' && Number.isFinite(inc.fields.capital_inr)
+            ? inc.fields.capital_inr
+            : null,
+      }
+    : null
+
+  const allotments: CapitalAllotment[] = filings
+    .filter((f) => f.kind === 'share-allotment')
+    .sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))
+    .map((f) => {
+      const shares =
+        typeof f.fields.shares === 'number' && Number.isFinite(f.fields.shares)
+          ? f.fields.shares
+          : null
+      const raisedInr =
+        typeof f.fields.raised_inr === 'number' && Number.isFinite(f.fields.raised_inr)
+          ? f.fields.raised_inr
+          : null
+      return {
+        id: f.id,
+        date: f.filed,
+        fy: f.financialYear,
+        shares,
+        raisedInr,
+        perShareInr: computePerShareInr(raisedInr, shares),
+      }
+    })
+
+  const raisedValues = allotments
+    .map((a) => a.raisedInr)
+    .filter((v): v is number => v !== null)
+  const totalRaisedInr =
+    raisedValues.length > 0 ? raisedValues.reduce((sum, v) => sum + v, 0) : null
+
+  const shareholderTrail = filings
+    .filter(
+      (f) =>
+        f.kind === 'annual-return' &&
+        typeof f.fields.shareholders === 'number' &&
+        Number.isFinite(f.fields.shareholders) &&
+        Boolean(f.financialYear),
+    )
+    .sort((a, b) => a.filed.localeCompare(b.filed) || a.uid.localeCompare(b.uid))
+    .map((f) => ({
+      fy: f.financialYear!,
+      count: f.fields.shareholders as number,
+      id: f.id,
+    }))
+
+  return {
+    incorporation,
+    allotments,
+    totalRaisedInr,
+    shareholderTrail,
+  }
+}
+
 export function buildStoryFromPayload(payload: FilingPayload, parseErrors: string[] = []): Story {
   const company =
     typeof payload.company === 'string' && payload.company.trim()
@@ -235,6 +305,8 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
     invalidRecords,
     parseErrors,
     summary: buildSummary(years, issues, filings, invalidRecords.length),
+    loans: summarizeLoans(filings),
+    capitalOwnership: buildCapitalOwnership(filings),
     hasFilings: filings.length > 0 || invalidRecords.length > 0,
   }
 }
@@ -250,6 +322,17 @@ export function buildStoryFromText(text: string): Story {
       events: [],
       invalidRecords: [],
       parseErrors: parsed.errors,
+      loans: {
+        items: [],
+        counts: { open: 0, repaid: 0, conflict: 0 },
+        unmatchedCount: 0,
+      },
+      capitalOwnership: {
+        incorporation: null,
+        allotments: [],
+        totalRaisedInr: null,
+        shareholderTrail: [],
+      },
       summary: {
         firstFy: null,
         lastFy: null,

@@ -1,7 +1,7 @@
 import { formatInrCompact } from './format'
-import type { NormalisedFiling } from './types'
+import type { LoanStatus, LoanStatusSummary, LoanSummaryItem, NormalisedFiling } from './types'
 
-export type LoanStatus = 'Repaid' | 'Open' | 'Date conflict — verify'
+export type { LoanStatus }
 
 export interface LoanPair {
   registration: NormalisedFiling
@@ -105,6 +105,52 @@ export function pairLoans(filings: NormalisedFiling[]): LoanPairResult {
   )
 
   return { registrations, pairs, unmatchedRepayments }
+}
+
+export function summarizeLoans(filings: NormalisedFiling[]): LoanStatusSummary {
+  const { pairs, unmatchedRepayments } = pairLoans(filings)
+  const counts = { open: 0, repaid: 0, conflict: 0 }
+
+  const items: LoanSummaryItem[] = pairs.map((pair) => {
+    const reg = pair.registration
+    const rep = pair.repayment
+    let status: LoanStatus
+    if (pair.conflict) {
+      status = 'Date conflict — verify'
+      counts.conflict += 1
+    } else if (rep) {
+      status = 'Repaid'
+      counts.repaid += 1
+    } else {
+      status = 'Open'
+      counts.open += 1
+    }
+
+    const lenderRaw = typeof reg.fields.lender === 'string' ? reg.fields.lender.trim() : ''
+    const amountRaw =
+      typeof reg.fields.amount_inr === 'number' && Number.isFinite(reg.fields.amount_inr)
+        ? reg.fields.amount_inr
+        : rep && typeof rep.fields.amount_inr === 'number' && Number.isFinite(rep.fields.amount_inr)
+          ? rep.fields.amount_inr
+          : null
+
+    return {
+      key: `${reg.uid}-${rep?.uid ?? 'open'}`,
+      lenderLabel: lenderRaw || 'Lender not stated',
+      amountLabel: formatInrCompact(amountRaw),
+      regDate: reg.filed,
+      regId: reg.id,
+      payDate: rep ? rep.filed : null,
+      payId: rep ? rep.id : null,
+      status,
+    }
+  })
+
+  return {
+    items,
+    counts,
+    unmatchedCount: unmatchedRepayments.length,
+  }
 }
 
 export { formatInrCompact }

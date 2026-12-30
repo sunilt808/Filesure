@@ -2,6 +2,7 @@ import { useState } from 'react'
 import sampleFilings from './data/filings.json'
 import { buildStoryFromPayload, buildStoryFromText } from './logic/story'
 import type { Story } from './logic/types'
+import type { IssueFilter } from './logic/view'
 import { Charts } from './components/Charts'
 import { Issues } from './components/Issues'
 import { LoadData } from './components/LoadData'
@@ -29,6 +30,7 @@ export default function App() {
   const [rawText, setRawText] = useState<string>(sampleRaw)
   const [error, setError] = useState<string | null>(null)
   const [isCustom, setIsCustom] = useState(false)
+  const [issueFilter, setIssueFilter] = useState<IssueFilter>('all')
 
   function handleLoad(text: string) {
     const next = buildStoryFromText(text)
@@ -40,6 +42,7 @@ export default function App() {
     setStory(next)
     setRawText(text)
     setIsCustom(true)
+    setIssueFilter('all')
   }
 
   function handleReset() {
@@ -47,6 +50,14 @@ export default function App() {
     setRawText(sampleRaw)
     setError(null)
     setIsCustom(false)
+    setIssueFilter('all')
+  }
+
+  function handleRevealIssue(issueId: string) {
+    setIssueFilter('all')
+    window.requestAnimationFrame(() => {
+      document.getElementById(`issue-${issueId}`)?.scrollIntoView({ behavior: 'smooth' })
+    })
   }
 
   return (
@@ -93,8 +104,13 @@ export default function App() {
           <>
             <Summary story={story} isCustom={isCustom} onDownload={() => downloadJson(rawText)} />
             <Charts story={story} />
-            <Timeline story={story} />
-            <Issues issues={story.issues} invalidRecords={story.invalidRecords} />
+            <Timeline story={story} onRevealIssue={handleRevealIssue} />
+            <Issues
+              issues={story.issues}
+              invalidRecords={story.invalidRecords}
+              filter={issueFilter}
+              onFilterChange={setIssueFilter}
+            />
             <RawList story={story} />
           </>
         ) : (

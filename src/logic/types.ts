@@ -104,6 +104,45 @@ export interface StorySummary {
   sentences: string[]
 }
 
+export type LoanStatus = 'Repaid' | 'Open' | 'Date conflict — verify'
+
+export interface LoanSummaryItem {
+  key: string
+  lenderLabel: string
+  amountLabel: string
+  regDate: string
+  regId: string
+  payDate: string | null
+  payId: string | null
+  status: LoanStatus
+}
+
+export interface LoanStatusSummary {
+  items: LoanSummaryItem[]
+  counts: {
+    open: number
+    repaid: number
+    conflict: number
+  }
+  unmatchedCount: number
+}
+
+export interface CapitalAllotment {
+  id: string
+  date: string
+  fy: string | null
+  shares: number | null
+  raisedInr: number | null
+  perShareInr: number | null
+}
+
+export interface CapitalOwnership {
+  incorporation: { date: string; capitalInr: number | null } | null
+  allotments: CapitalAllotment[]
+  totalRaisedInr: number | null
+  shareholderTrail: Array<{ fy: string; count: number; id: string }>
+}
+
 export interface Story {
   company: string
   note: string | null
@@ -113,6 +152,8 @@ export interface Story {
   invalidRecords: InvalidRecord[]
   parseErrors: string[]
   summary: StorySummary
+  loans: LoanStatusSummary
+  capitalOwnership: CapitalOwnership
   hasFilings: boolean
 }
 

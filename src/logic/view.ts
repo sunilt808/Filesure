@@ -1,5 +1,86 @@
-import { formatInr, formatShortDate } from './format'
-import type { Issue, NormalisedFiling } from './types'
+import { formatInr, formatLakh, formatShortDate } from './format'
+import type { Issue, IssueSeverity, NormalisedFiling, YearRow } from './types'
+
+export type IssueFilter = 'all' | IssueSeverity
+export type TimelineFilter = 'all' | 'accounts' | 'governance'
+export type ChartMode = 'corrected' | 'asFiled'
+
+export interface ChartPoint {
+  fy: string
+  label: string
+  value: number | null
+  filingId: string | null
+  corrected: boolean
+  loss: boolean
+  correctionNote: string | null
+  asFiledComparisonNote: string | null
+}
+
+export function chartSeriesPoints(
+  years: YearRow[],
+  metric: 'revenue' | 'profit',
+  mode: ChartMode,
+): ChartPoint[] {
+  return years.map((row) => {
+    const useAsFiled = mode === 'asFiled' && row.correction !== null
+    const value = useAsFiled
+      ? metric === 'revenue'
+        ? row.correction!.filedRevenueLakh
+        : row.correction!.filedProfitLakh
+      : metric === 'revenue'
+        ? row.revenueLakh
+        : row.profitLakh
+    const profitForLoss = useAsFiled ? row.correction!.filedProfitLakh : row.profitLakh
+
+    return {
+      fy: row.fy,
+      label: row.fy.slice(2),
+      value,
+      filingId: row.filingId,
+      corrected: mode === 'corrected' && row.correction !== null,
+      loss: profitForLoss !== null && profitForLoss < 0,
+      correctionNote:
+        mode === 'corrected' && row.correction
+          ? `Filed as ${formatLakh(row.correction.filedRevenueLakh)} revenue / ${formatLakh(row.correction.filedProfitLakh)} profit in "${row.correction.fromUnit}"`
+          : null,
+      asFiledComparisonNote:
+        mode === 'asFiled' && row.correction
+          ? `Corrected value: ${formatLakh(metric === 'revenue' ? row.revenueLakh : row.profitLakh)} (see Corrected view)`
+          : null,
+    }
+  })
+}
+
+export function filterIssues(issues: Issue[], filter: IssueFilter): Issue[] {
+  if (filter === 'all') return issues
+  return issues.filter((issue) => issue.severity === filter)
+}
+
+export function filterTimelineYears(years: YearRow[], filter: TimelineFilter): YearRow[] {
+  if (filter === 'all') return years
+  if (filter === 'accounts') {
+    return years.filter(
+      (row) => row.status === 'accounts' || row.events.some((e) => e.kind === 'accounts'),
+    )
+  }
+  return years.filter((row) => row.events.some((e) => e.kind !== 'accounts'))
+}
+
+export function computePerShareInr(
+  raisedInr: number | null,
+  shares: number | null,
+): number | null {
+  if (
+    raisedInr === null ||
+    shares === null ||
+    !Number.isFinite(raisedInr) ||
+    !Number.isFinite(shares) ||
+    shares <= 0
+  ) {
+    return null
+  }
+  return Math.round(raisedInr / shares)
+}
 
 export const CHART_WINDOW = 15
 export const PAGE_SIZE = 10
@@ -53,7 +134,11 @@ export function describeEvent(
     }
     case 'share-allotment': {
       const shares = typeof f.shares === 'number' ? f.shares.toLocaleString('en-IN') : ''
-      const perShare = typeof f.shares === 'number' && f.shares > 0 && raise !== null ? ` (₹${Math.round(raise / f.shares)} each)` : ''
+      const perShareVal = computePerShareInr(
+        raise,
+        typeof f.shares === 'number' ? f.shares : null,
+      )
+      const perShare = perShareVal !== null ? ` (₹${perShareVal} each)` : ''
       return `${shares ? `${shares} shares allotted` : 'Shares allotted'}${raise !== null ? ` for ${formatInr(raise)}${formatCroreIfLarge(raise)}` : ''}${perShare} on ${formatShortDate(filing.filed)}.`
     }
     case 'loan-registered': {

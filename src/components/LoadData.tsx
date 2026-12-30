@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import messyRawText from '../data/messy-sample.json?raw'
 import { MAX_INPUT_BYTES } from '../logic/parse'
 
 interface LoadDataProps {
@@ -20,7 +21,18 @@ export function LoadData({
 }: LoadDataProps) {
   const [paste, setPaste] = useState('')
   const [fileError, setFileError] = useState<string | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const prevent = (e: DragEvent) => e.preventDefault()
+    window.addEventListener('dragover', prevent)
+    window.addEventListener('drop', prevent)
+    return () => {
+      window.removeEventListener('dragover', prevent)
+      window.removeEventListener('drop', prevent)
+    }
+  }, [])
 
   async function handleFile(file: File | undefined) {
     if (!file) return
@@ -42,7 +54,10 @@ export function LoadData({
   const shownError = fileError ?? error
 
   return (
-    <section aria-labelledby="load-heading" className="space-y-4 rounded-2xl border border-line bg-white p-4 sm:p-6">
+    <section
+      aria-labelledby="load-heading"
+      className="no-print space-y-4 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6"
+    >
       <div>
         <h2 id="load-heading" className="text-lg font-semibold">
           Try your own filings
@@ -60,9 +75,39 @@ export function LoadData({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <label className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-accent px-4 text-sm font-medium text-white hover:opacity-90">
-          Choose a .json file
+      <div className="space-y-3">
+        <label
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'copy'
+            setIsDragging(true)
+          }}
+          onDragEnter={(e) => {
+            e.preventDefault()
+            setIsDragging(true)
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsDragging(false)
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            setIsDragging(false)
+            const file = e.dataTransfer.files?.[0]
+            if (file) void handleFile(file)
+          }}
+          className={`flex min-h-[76px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-3 text-center text-sm transition ${
+            isDragging
+              ? 'border-accent bg-accentSoft ring-2 ring-accent/30'
+              : 'border-line bg-paper hover:border-accent'
+          }`}
+        >
+          <span className="font-medium text-accent">
+            Drag &amp; drop a .json file here, or click to browse
+          </span>
+          <span className="mt-0.5 text-xs text-muted">Under 1 MB · stays in your browser</span>
           <input
             ref={inputRef}
             type="file"
@@ -71,7 +116,9 @@ export function LoadData({
             onChange={(e) => void handleFile(e.target.files?.[0])}
           />
         </label>
-        {isCustom && showReset && (
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">Try sample datasets:</span>
           <button
             type="button"
             onClick={() => {
@@ -80,11 +127,37 @@ export function LoadData({
               clearError()
               onReset()
             }}
-            className="min-h-[44px] rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-paper"
+            className="min-h-[44px] rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-ink hover:bg-paper"
           >
-            Back to the sample
+            Clean sample
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => {
+              setPaste('')
+              setFileError(null)
+              clearError()
+              onLoad(messyRawText)
+            }}
+            className="min-h-[44px] rounded-lg border border-line bg-white px-3.5 text-xs font-medium text-accent hover:bg-accentSoft"
+          >
+            Messy sample (unit + loan + gaps)
+          </button>
+          {isCustom && showReset && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaste('')
+                setFileError(null)
+                clearError()
+                onReset()
+              }}
+              className="min-h-[44px] rounded-lg border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-paper"
+            >
+              Back to the sample
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2">
