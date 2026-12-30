@@ -1,10 +1,3 @@
-# Master Prompt for Gemini (Agent Mode / Gemini CLI — run from `D:\Shadowfox\filesure`)
-
-Copy everything between the `=== PROMPT START ===` and `=== PROMPT END ===` lines and paste into Gemini CLI or Gemini Code Assist **agent mode** with workspace root `D:\Shadowfox\filesure`.
-
-If you insist on using gemini.google.com web chat instead: attach all 4 markdown files (`tmp/improvements-plan.md`, `tmp/phase-1-core-fixes.md`, `tmp/phase-2-features.md`, `tmp/phase-3-polish-submit.md`) and replace the paragraph "The complete specifications are on disk..." with: "The complete specifications are in the 4 attached markdown files. Read all 4 in full before starting. Note that in web chat you cannot edit local files or run commands yourself — instead output complete updated file contents for each changed file (never partial snippets with '... rest unchanged'), one phase at a time, stopping after each phase so I can apply files, run tests locally, and paste results back to you." Expect to need multiple turns for this.
-
-=== PROMPT START ===
 
 You are implementing a fully specified 3-phase fix-and-improvement program on my FileSure project in `D:\Shadowfox\filesure` (React + TypeScript + Vite + Tailwind CSS + Recharts).
 
@@ -131,5 +124,3 @@ When done, reply with a concise structured report:
 4. **Any deviations or test expectations updated** and exact reason why (e.g., intentional sample sentence-4 wording change from Phase 1 spec).
 5. **Remaining human steps for me:** review `git diff main..improvements`, merge `improvements` → `main`, push & deploy Vercel, paste real live URL into `README.md`, export real `.md` AI transcripts & verify share links in Incognito (`tmp/phase-3-polish-submit.md` `P3.6`), record 5–10 min camera-on video (`P3.8`), and submit on `careers.filesure.in/project/send` before Thu 31 Dec 2026 11:59 PM IST.
 
-Start now by reading the four spec files in `tmp/` and inspecting the baseline code.
-=== PROMPT END ===

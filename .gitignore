@@ -1,12 +1,25 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local env, temp & deploy artifacts
 .env
 .env.*
 !.env.example
-tmp
-/tmp
-.vercel
-node_modules
-dist
-coverage
-*.tsbuildinfo
+tmp/
+/tmp/
+.vercel/
+
+# Logs & Python cache
+*.log
+__pycache__/
+*.pyc
+
+# Editor & OS files
 *.local
 .DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
