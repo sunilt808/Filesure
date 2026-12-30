@@ -26,32 +26,6 @@ Static, mobile-first story of a made-up company, **Tarangini Packaging Private L
   </tr>
 </table>
 
-## Run and test
-
-```bash
-npm install
-npm run dev        # local dev server
-npm test           # Vitest unit tests
-npm run typecheck  # TypeScript check
-npm run lint       # ESLint
-npm run build      # production build to dist/
-```
-
-Real output from this build:
-
-```text
-> vitest run
-✓ src/logic/logic.test.ts (39 tests)
-Test Files  1 passed (1)
-     Tests  39 passed (39)
-
-> tsc -b --noEmit        (no errors)
-> eslint .               (no errors)
-> vite build             ✓ built in 3.87s
-```
-
-Every yearly figure is asserted against `src/data/expected_values.json` (revenue, profit, margin, YoY change, filing ID and the FY 2020-21 gap).
-
 ## Data flow
 
 ```text
