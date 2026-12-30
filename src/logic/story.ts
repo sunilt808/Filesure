@@ -82,6 +82,7 @@ function buildSummary(
   issues: Issue[],
   events: NormalisedFiling[],
   invalidCount: number,
+  hasUnplacedAccounts = false,
 ): StorySummary {
   const withAccounts = years.filter((r) => r.status === 'accounts')
   const first = withAccounts[0] ?? null
@@ -101,7 +102,11 @@ function buildSummary(
 
   const sentences: string[] = []
   if (!latest) {
-    sentences.push('There are no accounts in this file, so revenue and profit cannot be shown.')
+    sentences.push(
+      hasUnplacedAccounts
+        ? 'Accounts records were present in this file, but none could be read or placed (check invalid dates or financial years).'
+        : 'There are no accounts in this file, so revenue and profit cannot be shown.',
+    )
   } else {
     const opening = first
       ? first.profitLakh === null
@@ -123,7 +128,9 @@ function buildSummary(
     sentences.push(
       lossYears.length > 0
         ? `The company lost money in ${lossYears.length} of ${withAccounts.length} years with accounts: FY ${lossYears.join(', FY ')}.`
-        : 'Profit stayed positive in every year with accounts.',
+        : withAccounts.every((y) => y.profitLakh !== null && y.profitLakh > 0)
+          ? 'Profit stayed positive in every year with accounts.'
+          : 'No loss is reported in the years that state a profit.',
     )
 
     const suspectFys = new Set(
@@ -369,6 +376,10 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
     }
   }
 
+  const hasUnplacedAccounts = invalidRecords.some(
+    (r) => typeof r.fields?.form === 'string' && classifyForm(r.fields.form) === 'accounts',
+  )
+
   return {
     company,
     note,
@@ -378,7 +389,7 @@ export function buildStoryFromPayload(payload: FilingPayload, parseErrors: strin
     events: filings,
     invalidRecords,
     parseErrors,
-    summary: buildSummary(years, issues, filings, invalidRecords.length),
+    summary: buildSummary(years, issues, filings, invalidRecords.length, hasUnplacedAccounts),
     loans: summarizeLoans(filings),
     capitalOwnership: buildCapitalOwnership(filings),
     hasFilings: filings.length > 0 || invalidRecords.length > 0,

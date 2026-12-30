@@ -44,8 +44,8 @@ ai-chats/
 
 | Date | Stage | Tool(s) | File / Link | Purpose | Status |
 |---|---|---|---|---|---|
-| **29 Dec 2026** | **1. Research** | Perplexity, DeepSeek, ChatGPT, Gemini | [01-initial-research-prompt.md](./01-research/01-initial-research-prompt.md) | Initial research prompt comparing financial intelligence platforms (Tofler, Zauba, Tracxn) and audit gaps | Prompt saved *(add full chat export)* |
-| **29 Dec 2026** | **1. Research** | Perplexity, DeepSeek, ChatGPT, Gemini | [02-research-and-execution-prompt.md](./01-research/02-research-and-execution-prompt.md) | Research-driven engineering & phase-by-phase execution prompt | Prompt saved *(add full chat export)* |
+| **29 Dec 2026** | **1. Research** | Perplexity, DeepSeek, ChatGPT, Gemini | [01-initial-research-prompt.md](./01-research/01-initial-research-prompt.md) | Initial research prompt comparing financial intelligence platforms (Tofler, Zauba, Tracxn) and audit gaps | Prompt & share links saved |
+| **29 Dec 2026** | **1. Research** | Perplexity, DeepSeek, ChatGPT, Gemini | [02-research-and-execution-prompt.md](./01-research/02-research-and-execution-prompt.md) | Research-driven engineering & phase-by-phase execution prompt | Prompt & share links saved |
 | **29 Dec 2026** | **1. Research** | DeepSeek, Perplexity, ChatGPT, Gemini | [01-deepseek-research-report.md](./01-research/reports/01-deepseek-research-report.md) · [Perplexity PDF](./01-research/reports/02-perplexity-research-report.pdf) · [ChatGPT PDF](./01-research/reports/03-chatgpt-research-report.pdf) · [Gemini PDF](./01-research/reports/04-gemini-research-and-plan.pdf) | Reference research reports | Saved |
 | **29 Dec 2026** | **1. Research (Share Links)** | DeepSeek, ChatGPT, Perplexity | [DeepSeek](https://chat.deepseek.com/share/cap2jha2nlgj3qbxzf) · [ChatGPT](https://chatgpt.com/share/6b351b8e-9a3c-83e8-b011-de2a39729f2f) · [Perplexity](https://www.perplexity.ai/session/67dab3c7-d86a-453f-8bd0-959330fd87e0) | Research session links | Share links listed |
 | **29 Dec 2026** | **2. Planning & Architecture** | Claude | [00-planning-prompt.md](./02-build/00-planning-prompt.md) · [plan/00_START_HERE.md](./02-build/plan/00_START_HERE.md) | Step-by-step planning, architecture, data audit & `expected_values.json` | [Claude Share Link](https://claude.ai/share/a9d71f95-117f-4c37-8eb5-d2a56ade13b4) · Plan extracted |
@@ -60,4 +60,4 @@ ai-chats/
 3. **Iterative QA & steering:** Ran independent browser + 7-role reviews, caught real issues (e.g., loan lender/partial matching, unit-outlier neighbour blame, Timeline print filtering, 5,000-record DOM bounds), and fixed them with regression tests.
 4. **Interactive UX polish:** Steered the UI from a single static scroll into 4 focused tabs (`Overview`, `Financials`, `Timeline`, `Data checks`), added click-to-inspect `YearExplorer`, and made high-priority warnings jump directly to affected years with side-by-side **As filed** vs **Corrected** values.
 
-> **Note on lost browser history:** If an earlier unauthenticated browser chat was lost when clearing browser history, keep only genuine prompts, planning files, and unedited exports here—never fabricate chat transcripts.
+> **Provenance note:** All files in `ai-chats/` are genuine prompts, architecture/QA artifacts, unedited exports, and live share links from the sessions used to build and audit this project.

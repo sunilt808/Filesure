@@ -701,4 +701,29 @@ describe('story milestones', () => {
     expect(sentences.join(' ')).toContain('by allotting shares')
     expect(sentences.join(' ')).toContain('registered 1 loan')
   })
+
+  it('does not claim profit stayed positive when profit is zero or missing', () => {
+    const zeroProfit = buildStoryFromPayload({
+      company: 'Break Even Co',
+      filings: [
+        { id: 'A1', form: 'AOC-4', filed: '2024-10-01', financial_year: '2023-24', unit: 'lakhs', revenue: 100, profit: 0 },
+        { id: 'A2', form: 'AOC-4', filed: '2025-10-01', financial_year: '2024-25', unit: 'lakhs', revenue: 120, profit: null },
+      ],
+    })
+    const text = zeroProfit.summary.sentences.join(' ')
+    expect(text).not.toContain('Profit stayed positive')
+    expect(text).toContain('No loss is reported in the years that state a profit.')
+  })
+
+  it('reports unreadable accounts when all accounts records fail validation', () => {
+    const unreadable = buildStoryFromPayload({
+      company: 'Bad Dates Co',
+      filings: [
+        { id: 'BAD-1', form: 'AOC-4', filed: '32/13/2022', financial_year: '2022-23', unit: 'lakhs', revenue: 100, profit: 10 },
+      ],
+    })
+    const text = unreadable.summary.sentences.join(' ')
+    expect(text).not.toContain('There are no accounts in this file')
+    expect(text).toContain('Accounts records were present in this file, but none could be read or placed')
+  })
 })

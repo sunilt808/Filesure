@@ -348,6 +348,9 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-line bg-white shadow-sm">
+        <p className="no-print px-4 pt-3 text-xs text-muted sm:hidden">
+          Swipe sideways to see Margin &amp; Revenue change →
+        </p>
         <table className="w-full min-w-[540px] text-left text-sm">
           <caption className="px-4 pt-4 text-left text-sm font-semibold sm:px-6">
             {tableCaption}
