@@ -3,13 +3,28 @@
 Static, mobile-first story of a made-up company, **Tarangini Packaging Private Limited**, built from its `filings.json`. Revenue and profit are shown in ₹ lakh (100 lakh = 1 crore); loans, allotments, and capital are shown in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser; there is no backend, login or database.
 
 - **Live link:** add your Vercel URL here after deploy (build `npm run build`, output `dist`, configured in `vercel.json`).
-- **Screenshots:** [Desktop (1280px)](./docs/screenshot-desktop.png) · [Charts (1280px)](./docs/screenshot-desktop-charts.png) · [Mobile (360px)](./docs/screenshot-mobile-360.png) · [Analysis view](./docs/screenshot-analysis.png)
+- **AI chats:** [ai-chats/README.md](./ai-chats/README.md)
 
-![FileSure Company Story — Desktop](docs/screenshot-desktop.png)
+## Screenshots
 
-![FileSure Company Story — Charts](docs/screenshot-desktop-charts.png)
-
-![FileSure Company Story — Mobile 360px](docs/screenshot-mobile-360.png)
+<table>
+  <tr>
+    <th align="left">Desktop (1280px)</th>
+    <th align="left">Charts &amp; Legend (1280px)</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshot-desktop.png" alt="Desktop view" width="440" /></td>
+    <td valign="top"><img src="docs/screenshot-desktop-charts.png" alt="Charts view" width="440" /></td>
+  </tr>
+  <tr>
+    <th align="left">Analysis View (<code>#/analysis</code>)</th>
+    <th align="left">Mobile (360px)</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshot-analysis.png" alt="Analysis view" width="440" /></td>
+    <td valign="top"><img src="docs/screenshot-mobile-360.png" alt="Mobile 360px view" width="220" /></td>
+  </tr>
+</table>
 
 ## Run and test
 
@@ -32,7 +47,7 @@ Test Files  1 passed (1)
 
 > tsc -b --noEmit        (no errors)
 > eslint .               (no errors)
-> vite build             ✓ built in 9.80s
+> vite build             ✓ built in 3.87s
 ```
 
 Every yearly figure is asserted against `src/data/expected_values.json` (revenue, profit, margin, YoY change, filing ID and the FY 2020-21 gap).
