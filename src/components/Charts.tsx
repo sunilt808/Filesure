@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -12,39 +12,73 @@ import {
   YAxis,
 } from 'recharts'
 import type { TooltipProps } from 'recharts'
-import { formatLakh, formatPct } from '../logic/format'
+import { formatLakh, formatLakhExact, formatPct } from '../logic/format'
 import type { Story, YearRow } from '../logic/types'
-import { CHART_WINDOW, chartWindow } from '../logic/view'
+import {
+  CHART_WINDOW,
+  chartSeriesPoints,
+  chartWindow,
+  selectChartTicks,
+  type ChartMode,
+  type ChartPoint,
+} from '../logic/view'
 
-interface ChartPoint {
-  fy: string
-  label: string
-  value: number | null
-  filingId: string | null
-  corrected: boolean
-  loss: boolean
-  correctionNote: string | null
+function useIsNarrow(maxWidth = 640): boolean {
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= maxWidth : false,
+  )
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(`(max-width: ${maxWidth}px)`)
+    const update = () => setNarrow(mq.matches)
+    update()
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [maxWidth])
+  return narrow
 }
 
-function toPoints(years: YearRow[], metric: 'revenue' | 'profit'): ChartPoint[] {
-  return years.map((row) => ({
-    fy: row.fy,
-    label: row.fy.slice(2),
-    value: metric === 'revenue' ? row.revenueLakh : row.profitLakh,
-    filingId: row.filingId,
-    corrected: row.correction !== null,
-    loss: row.profitLakh !== null && row.profitLakh < 0,
-    correctionNote: row.correction
-      ? `Filed as ${formatLakh(row.correction.filedRevenueLakh)} revenue / ${formatLakh(row.correction.filedProfitLakh)} profit in "${row.correction.fromUnit}"`
-      : null,
-  }))
+function ChartTooltip({
+  active,
+  payload,
+  mode,
+}: TooltipProps<number, string> & { mode: ChartMode }) {
+  if (!active || !payload?.length) return null
+  const point = payload[0].payload as ChartPoint
+  return (
+    <div className="max-w-xs rounded-lg border border-line bg-white p-3 text-sm shadow-sm">
+      <p className="font-semibold">FY {point.fy}</p>
+      {point.value === null ? (
+        <p className="mt-1 text-muted">No accounts filed (gap, not zero)</p>
+      ) : (
+        <>
+          <p className="tabular mt-1 font-semibold text-ink">
+            {mode === 'asFiled' ? formatLakhExact(point.value) : formatLakh(point.value)}
+            {point.loss && <span className="ml-2 text-xs font-medium text-loss">Loss</span>}
+          </p>
+          {point.filingId && <p className="mt-1 text-xs text-muted">Filing {point.filingId}</p>}
+          {point.correctionNote && (
+            <p className="mt-1 text-xs text-accent">{point.correctionNote}</p>
+          )}
+          {point.asFiledComparisonNote && (
+            <p className="mt-1 text-xs text-accent">{point.asFiledComparisonNote}</p>
+          )}
+        </>
+      )}
+    </div>
+  )
 }
 
-function HatchDefs() {
+interface Props {
+  story: Story
+  onReady?: () => void
+}
+
+function HatchDefs({ idPrefix }: { idPrefix: string }) {
   return (
     <defs>
       <pattern
-        id="hatch-accent"
+        id={`${idPrefix}-hatch-accent`}
         patternUnits="userSpaceOnUse"
         width="8"
         height="8"
@@ -54,7 +88,7 @@ function HatchDefs() {
         <rect width="3" height="8" fill="#0f6b66" />
       </pattern>
       <pattern
-        id="hatch-loss"
+        id={`${idPrefix}-hatch-loss`}
         patternUnits="userSpaceOnUse"
         width="8"
         height="8"
@@ -67,47 +101,55 @@ function HatchDefs() {
   )
 }
 
-function ChartTooltip({ active, payload }: TooltipProps<number, string>) {
-  if (!active || !payload?.length) return null
-  const point = payload[0].payload as ChartPoint
-  return (
-    <div className="max-w-xs rounded-lg border border-line bg-white p-3 text-sm shadow-sm">
-      <p className="font-semibold">FY {point.fy}</p>
-      {point.value === null ? (
-        <p className="mt-1 text-muted">No accounts filed (gap, not zero)</p>
-      ) : (
-        <>
-          <p className="tabular mt-1 font-semibold text-ink">
-            {formatLakh(point.value)}
-            {point.loss && <span className="ml-2 text-xs font-medium text-loss">Loss</span>}
-          </p>
-          {point.filingId && <p className="mt-1 text-xs text-muted">Filing {point.filingId}</p>}
-          {point.correctionNote && (
-            <p className="mt-1 text-xs text-accent">{point.correctionNote}</p>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-interface Props {
-  story: Story
-}
-
-export function Charts({ story }: Props) {
+export function Charts({ story, onReady }: Props) {
   const [showAll, setShowAll] = useState(false)
-  const visible = chartWindow(story.years, showAll)
-  const revenuePoints = toPoints(visible, 'revenue')
-  const profitPoints = toPoints(visible, 'profit')
-  const gapYears = visible.filter((y) => y.status === 'missing').map((y) => y.fy.slice(2))
-  const correctedYears = visible.filter((y) => y.correction !== null).map((y) => y.fy.slice(2))
-  const tickInterval = visible.length > 12 ? 'preserveStartEnd' : 0
+  const [mode, setMode] = useState<ChartMode>('corrected')
+  useEffect(() => {
+    setShowAll(false)
+    setMode('corrected')
+  }, [story])
+  useEffect(() => {
+    onReady?.()
+  }, [onReady])
 
-  const renderBar = (point: ChartPoint, metric: 'revenue' | 'profit') => {
+  const isNarrow = useIsNarrow()
+  const visible = chartWindow(story.years, showAll)
+  const hasCorrections = story.years.some((y) => y.correction !== null)
+  const activeMode: ChartMode = hasCorrections ? mode : 'corrected'
+  const revenuePoints = chartSeriesPoints(visible, 'revenue', activeMode)
+  const profitPoints = chartSeriesPoints(visible, 'profit', activeMode)
+  const gapYears = visible.filter((y) => y.status === 'missing').map((y) => y.fy.slice(2))
+  const correctedYears =
+    activeMode === 'corrected'
+      ? visible.filter((y) => y.correction !== null).map((y) => y.fy.slice(2))
+      : []
+  const selectedTicks = selectChartTicks(
+    visible.map((y) => y.fy.slice(2)),
+    isNarrow ? 5 : 10,
+  )
+  const xAxisProps = {
+    dataKey: 'label' as const,
+    ticks: selectedTicks,
+    interval: 0 as const,
+    tick: { fontSize: isNarrow ? 10 : 11, fill: '#5c6a7d' },
+    tickLine: false,
+    axisLine: { stroke: '#dfe5ec' },
+  }
+  const partYearFy = story.summary.partYearFy
+  const partYearNextFy = partYearFy
+    ? `${Number(partYearFy.slice(0, 4)) + 1}-${String((Number(partYearFy.slice(0, 4)) + 2) % 100).padStart(2, '0')}`
+    : null
+  const tableCaption =
+    visible.length === story.years.length
+      ? `The numbers in a table — all ${visible.length} financial years`
+      : `The numbers in a table — latest ${visible.length} of ${story.years.length} financial years (${visible[0].fy} to ${visible[visible.length - 1].fy})`
+
+  const renderBar = (point: ChartPoint, metric: 'revenue' | 'profit', idPrefix: string) => {
     let fill = '#0f6b66'
     if (metric === 'profit' && point.loss) fill = '#b3261e'
-    if (point.corrected) fill = point.loss ? 'url(#hatch-loss)' : 'url(#hatch-accent)'
+    if (point.corrected) {
+      fill = point.loss ? `url(#${idPrefix}-hatch-loss)` : `url(#${idPrefix}-hatch-accent)`
+    }
     return <Cell key={point.fy} fill={fill} />
   }
 
@@ -149,27 +191,68 @@ export function Charts({ story }: Props) {
         )}
       </div>
 
-      {story.years.length > CHART_WINDOW && (
-        <button
-          type="button"
-          onClick={() => setShowAll((prev) => !prev)}
-          className="min-h-[44px] rounded-lg border border-line bg-white px-4 text-sm font-medium text-accent hover:bg-accentSoft"
-        >
-          {showAll ? 'Show latest 15 years' : `Show all ${story.years.length} years`}
-        </button>
+      {(story.years.length > CHART_WINDOW || hasCorrections) && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3">
+          {hasCorrections ? (
+            <div role="group" aria-label="Chart figures mode" className="inline-flex rounded-lg border border-line bg-white p-1">
+              <button
+                type="button"
+                aria-pressed={activeMode === 'corrected'}
+                onClick={() => setMode('corrected')}
+                className={`min-h-[44px] rounded-md px-3.5 text-sm font-medium transition-colors ${
+                  activeMode === 'corrected' ? 'bg-accent text-white' : 'text-ink hover:bg-paper'
+                }`}
+              >
+                Corrected
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeMode === 'asFiled'}
+                onClick={() => setMode('asFiled')}
+                className={`min-h-[44px] rounded-md px-3.5 text-sm font-medium transition-colors ${
+                  activeMode === 'asFiled' ? 'bg-accent text-white' : 'text-ink hover:bg-paper'
+                }`}
+              >
+                As filed
+              </button>
+            </div>
+          ) : (
+            <span />
+          )}
+          {story.years.length > CHART_WINDOW && (
+            <button
+              type="button"
+              onClick={() => setShowAll((prev) => !prev)}
+              className="min-h-[44px] rounded-lg border border-line bg-white px-4 text-sm font-medium text-accent hover:bg-accentSoft"
+            >
+              {showAll ? 'Show latest 15 years' : `Show all ${story.years.length} years`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeMode === 'asFiled' && (
+        <p className="rounded-xl border border-accent/30 bg-accentSoft px-4 py-2.5 text-xs text-accent">
+          Unverified figures — converted from declared units without unit corrections. Summary KPIs,
+          table values and YoY %, and the data audit remain based on corrected figures.
+        </p>
       )}
 
       <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
         <h3 className="text-base font-semibold">Revenue</h3>
         <p className="text-sm text-muted">Annual revenue, ₹ lakh</p>
-        <div className="mt-4 h-[240px] w-full sm:h-[280px]">
+        <div
+          role="img"
+          aria-label={`Bar chart of yearly revenue${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
+          className="mt-4 h-[240px] w-full sm:h-[280px]"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={revenuePoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
-              <Customized component={HatchDefs} />
+              <Customized component={<HatchDefs idPrefix="rev" />} />
               <CartesianGrid vertical={false} stroke="#edf1f5" />
-              <XAxis dataKey="label" interval={tickInterval} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={{ stroke: '#dfe5ec' }} />
+              <XAxis {...xAxisProps} />
               <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f2f5f8' }} />
+              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
               {gapYears.map((label) => (
                 <ReferenceLine
                   key={label}
@@ -180,25 +263,29 @@ export function Charts({ story }: Props) {
                 />
               ))}
               <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                {revenuePoints.map((point) => renderBar(point, 'revenue'))}
+                {revenuePoints.map((point) => renderBar(point, 'revenue', 'rev'))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <ChartFootnotes gaps={gapYears} corrected={correctedYears} story={story} />
+        <ChartFootnotes gaps={gapYears} corrected={correctedYears} visible={visible} story={story} showAll={showAll} mode={activeMode} />
       </div>
 
       <div className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-6">
         <h3 className="text-base font-semibold">Profit</h3>
         <p className="text-sm text-muted">Profit after tax, ₹ lakh — below zero is a loss</p>
-        <div className="mt-4 h-[240px] w-full sm:h-[280px]">
+        <div
+          role="img"
+          aria-label={`Bar chart of yearly profit after tax${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
+          className="mt-4 h-[240px] w-full sm:h-[280px]"
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={profitPoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
-              <Customized component={HatchDefs} />
+              <Customized component={<HatchDefs idPrefix="profit" />} />
               <CartesianGrid vertical={false} stroke="#edf1f5" />
-              <XAxis dataKey="label" interval={tickInterval} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={{ stroke: '#dfe5ec' }} />
+              <XAxis {...xAxisProps} />
               <YAxis width={48} tick={{ fontSize: 12, fill: '#5c6a7d' }} tickLine={false} axisLine={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f2f5f8' }} />
+              <Tooltip content={<ChartTooltip mode={activeMode} />} cursor={{ fill: '#f2f5f8' }} />
               <ReferenceLine y={0} stroke="#9aa7b6" />
               {gapYears.map((label) => (
                 <ReferenceLine
@@ -210,26 +297,26 @@ export function Charts({ story }: Props) {
                 />
               ))}
               <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                {profitPoints.map((point) => renderBar(point, 'profit'))}
+                {profitPoints.map((point) => renderBar(point, 'profit', 'profit'))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <ChartFootnotes gaps={gapYears} corrected={correctedYears} story={story} />
+        <ChartFootnotes gaps={gapYears} corrected={correctedYears} visible={visible} story={story} showAll={showAll} mode={activeMode} />
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-line bg-white shadow-sm">
         <table className="w-full min-w-[540px] text-left text-sm">
           <caption className="px-4 pt-4 text-left text-sm font-semibold sm:px-6">
-            The numbers in a table
+            {tableCaption}
           </caption>
           <thead>
             <tr className="border-b border-line bg-paper/60 text-xs uppercase tracking-wide text-muted">
-              <th className="px-4 py-3 sm:px-6">FY</th>
-              <th className="px-4 py-3 text-right">Revenue</th>
-              <th className="px-4 py-3 text-right">Profit</th>
-              <th className="px-4 py-3 text-right">Margin</th>
-              <th className="px-4 py-3 text-right">Revenue change</th>
+              <th scope="col" className="px-4 py-3 sm:px-6">FY</th>
+              <th scope="col" className="px-4 py-3 text-right">Revenue</th>
+              <th scope="col" className="px-4 py-3 text-right">Profit</th>
+              <th scope="col" className="px-4 py-3 text-right">Margin</th>
+              <th scope="col" className="px-4 py-3 text-right">Revenue change</th>
             </tr>
           </thead>
           <tbody>
@@ -270,12 +357,24 @@ export function Charts({ story }: Props) {
                     ? 'gap'
                     : row.yoyRevenuePct === null
                       ? '—'
-                      : formatPct(row.yoyRevenuePct)}
+                      : (
+                        <>
+                          {formatPct(row.yoyRevenuePct)}
+                          {partYearNextFy === row.fy && (
+                            <span title={`FY ${partYearFy} was a part year`}>*</span>
+                          )}
+                        </>
+                      )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {partYearFy && visible.some((r) => r.fy === partYearNextFy && r.yoyRevenuePct !== null) && (
+          <p className="border-t border-line px-4 py-2.5 text-xs text-muted sm:px-6">
+            * Against part-year FY {partYearFy}.
+          </p>
+        )}
       </div>
     </section>
   )
@@ -284,28 +383,63 @@ export function Charts({ story }: Props) {
 function ChartFootnotes({
   gaps,
   corrected,
+  visible,
   story,
+  showAll,
+  mode,
 }: {
   gaps: string[]
   corrected: string[]
+  visible: YearRow[]
   story: Story
+  showAll: boolean
+  mode: ChartMode
 }) {
+  const visibleIds = new Set(visible.map((y) => y.fy))
+  const hiddenCorrections = story.years.filter((y) => y.correction && !visibleIds.has(y.fy))
+  const gapFullLabels = visible.filter((y) => y.status === 'missing').map((y) => `FY ${y.fy}`)
+
   return (
     <div className="mt-3 space-y-1 text-xs text-muted">
+      {mode === 'asFiled' && (
+        <p>
+          As-filed view: bars show figures converted from the unit written in each filing, before
+          unit corrections. Compare hatched years in Corrected view before using growth percentages.
+        </p>
+      )}
+      {!showAll && story.years.length > CHART_WINDOW && visible.length > 0 && (
+        <p>
+          Showing FY {visible[0].fy} to FY {visible[visible.length - 1].fy} ({visible.length} of{' '}
+          {story.years.length} financial years). {story.years.length - visible.length} earlier years
+          are shown via &quot;Show all {story.years.length} years&quot;.
+        </p>
+      )}
       {gaps.length > 0 && (
         <p>
-          FY {gaps.join(', FY ')}: no accounts filed — shown as a gap, not zero, with no
+          {gapFullLabels.join(', ')}: no accounts filed — shown as a gap, not zero, with no
           year-on-year change for the following year.
         </p>
+      )}
+      {story.omittedGapLabels.length > 0 && (
+        <p>{story.omittedGapLabels.join(' ')}</p>
       )}
       {corrected.length > 0 && (
         <p>
           Hatched bars (FY {corrected.join(', FY ')}) show a unit correction.{' '}
-          {story.years
+          {visible
             .filter((y) => y.correction)
-            .map((y) => `${y.filingId} was filed as ${formatLakh(y.correction!.filedRevenueLakh)} in "${y.correction!.fromUnit}" and read as ${formatLakh(y.revenueLakh)} in "${y.correction!.toUnit}"`)
+            .map(
+              (y) =>
+                `${y.filingId} was filed as ${formatLakhExact(y.correction!.filedRevenueLakh)} in "${y.correction!.fromUnit}" and read as ${formatLakhExact(y.revenueLakh)} in "${y.correction!.toUnit}"`,
+            )
             .join('; ')}
           .
+        </p>
+      )}
+      {hiddenCorrections.length > 0 && (
+        <p>
+          {hiddenCorrections.length} unit correction{hiddenCorrections.length === 1 ? '' : 's'}{' '}
+          appl{hiddenCorrections.length === 1 ? 'ies' : 'y'} to earlier years outside this window.
         </p>
       )}
     </div>

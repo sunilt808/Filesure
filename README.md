@@ -1,9 +1,15 @@
-# A company's story — FileSure project
+# FileSure Company Story
 
-Static, mobile-first story of a made-up company, **Tarangini Packaging Private Limited**, built from its `filings.json`. All figures are in ₹ lakh (100 lakh = 1 crore). Nothing leaves your browser; there is no backend, login or database.
+Static, mobile-first story of a made-up company, **Tarangini Packaging Private Limited**, built from its `filings.json`. Revenue and profit are shown in ₹ lakh (100 lakh = 1 crore); loans, allotments, and capital are shown in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser; there is no backend, login or database.
 
 - **Live link:** add your Vercel URL here after deploy (build `npm run build`, output `dist`, configured in `vercel.json`).
-- **Screenshot:** run `npm run dev` and capture the desktop and 360px views.
+- **Screenshots:** [Desktop (1280px)](./docs/screenshot-desktop.png) · [Charts (1280px)](./docs/screenshot-desktop-charts.png) · [Mobile (360px)](./docs/screenshot-mobile-360.png) · [Analysis view](./docs/screenshot-analysis.png)
+
+![FileSure Company Story — Desktop](docs/screenshot-desktop.png)
+
+![FileSure Company Story — Charts](docs/screenshot-desktop-charts.png)
+
+![FileSure Company Story — Mobile 360px](docs/screenshot-mobile-360.png)
 
 ## Run and test
 
@@ -20,9 +26,9 @@ Real output from this build:
 
 ```text
 > vitest run
-✓ src/logic/logic.test.ts (17 tests) 162ms
+✓ src/logic/logic.test.ts (39 tests)
 Test Files  1 passed (1)
-     Tests  17 passed (17)
+     Tests  39 passed (39)
 
 > tsc -b --noEmit        (no errors)
 > eslint .               (no errors)
@@ -35,12 +41,13 @@ Every yearly figure is asserted against `src/data/expected_values.json` (revenue
 
 ```text
 filings.json / user's file
-  → parse      src/logic/parse.ts       (1 MB cap, valid JSON, filings list)
-  → validate   src/logic/normalise.ts   (per record; bad values listed, good ones kept)
+  → parse      src/logic/parse.ts       (1 MB cap, valid JSON, filings list / bare array)
+  → validate   src/logic/normalise.ts   (per record; bad values listed, good ones kept, MCA form kinds)
   → normalise  src/logic/normalise.ts   (ISO + DD/MM/YYYY dates, derived FY, unit → lakh)
-  → resolve    src/logic/issues.ts      (duplicates, revisions, unit outliers, conflicts)
-  → story      src/logic/story.ts       (yearly rows, changes, template sentences)
-  → React UI   src/components/*         (display only; no calculations in components)
+  → loans      src/logic/loans.ts       (lender/amount FIFO pairing, partial repayments & conflicts)
+  → resolve    src/logic/issues.ts      (duplicates, revisions, unit outliers, missing ranges, grouped validation)
+  → story      src/logic/story.ts       (yearly rows, calendar-adjacent YoY, capital & loan summaries, sentences)
+  → React UI   src/components/* + src/logic/view.ts (formatting & display selectors in view.ts; domain calculations in src/logic)
 ```
 
 `src/data/filings.json` is never edited. Every sentence on the page is a template built from the data — no AI text at runtime. Every issue has `{ id, severity, fy, filingIds, message, handling }`.
@@ -68,15 +75,16 @@ The unit correction uses a **general rule**, not a hard-coded ID: if an account 
 ## QA results (browser, production build)
 
 - `360px`, `768px`, `1280px`: no horizontal page scroll (`scrollWidth <= viewport`), no console errors or page errors.
-- 44px minimum tap targets on buttons, summary and file label; keyboard Tab reaches all interactive controls.
-- Manual inputs verified: empty text, `{}`, `[]`, `{"filings":[]}` → "No filings found"; broken JSON and >1 MB input → plain message with last good view kept; bad revenue (`"abc"`, `null`, negative), unknown unit, missing FY, unknown form → flagged without crash and good rows still shown; 2,000 filings + very long company name + `<script>` in name → paginated, wraps, rendered as text, no `NaN`; single event / no accounts → no broken chart.
+- `44px` minimum touch targets on primary buttons, navigation links, and filter controls; keyboard Tab reaches all interactive controls.
+- Manual inputs verified: `[]`, `{"filings":[]}`, and whitespace-only text → `"No filings found"`; `{}` and `{"filing":[]}` → specific missing `"filings"` error alert with last good view kept; broken JSON and >1 MB input → plain message with last good view kept; bad revenue (`"abc"`, `null`, negative), unknown unit, missing FY, unknown form → flagged without crash and good rows still shown; 5,000 filings + very long 200-char strings → paginated/bounded, wraps cleanly, no `NaN`; single event / no accounts → no broken chart.
+- DOM XSS verified in Chromium: HTML/script/event-handler payloads in company name, note, filing IDs, lender, and director fields render as literal text (`window.__xss` unset; `0` injected `<script>`, `<img>`, `svg[onload]`, or `[onerror]` nodes in `#root`).
 
 ## Known limits
 
-- Only revenue and profit are modelled; the file has no balance sheet, cash flow or expense data.
+- Revenue and profit are the only financial statement lines modelled (no balance sheet, cash flow, or expense breakdown); loans/charges, share allotments, director changes, and annual-return shareholder counts are extracted from event filings.
 - Unit conversion assumes `rupees = 1/100000 lakh`, `lakhs = 1 lakh`, `crores = 100 lakh`.
-- Conflicting accounts without a "Revised" note use the latest filing and are flagged as uncertain.
-- The annual-return coverage note assumes the sample may be trimmed, so it is low severity.
+- Conflicting accounts without a "Revised" note (and differing figures) use the latest filing and are flagged as uncertain.
+- Annual returns without an explicit `financial_year` are placed by filing date with an estimated-FY caution and excluded from explicit-FY coverage gaps.
 
 ## AI use
 

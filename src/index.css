@@ -9,14 +9,16 @@
     scroll-behavior: smooth;
   }
 
+  html,
   body {
     margin: 0;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   a:focus-visible,
   button:focus-visible,
   summary:focus-visible,
+  input:focus-visible,
   textarea:focus-visible {
     outline: 2px solid #0f6b66;
     outline-offset: 2px;
@@ -24,5 +26,40 @@
 
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    overflow-x: visible !important;
+    font-size: 11pt;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-card {
+    break-inside: avoid-page;
+  }
+
+  .print-allow-break {
+    break-inside: auto !important;
   }
 }
