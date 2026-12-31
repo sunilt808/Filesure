@@ -86,7 +86,7 @@ def run():
         page.get_by_role("button", name="Check (1)").click()
         page.wait_for_timeout(150)
         page.emulate_media(media="print")
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(250)
         print_metrics = page.evaluate("""() => ({
             timelineYears: [...document.querySelectorAll('section[aria-labelledby="timeline-heading"] > ol > li')].filter(el => getComputedStyle(el).display !== 'none').length,
             issuesCards: [...document.querySelectorAll('#issues ol > li')].filter(el => getComputedStyle(el).display !== 'none').length,

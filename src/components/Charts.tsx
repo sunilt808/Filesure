@@ -107,13 +107,19 @@ function HatchDefs({ idPrefix }: { idPrefix: string }) {
 export function Charts({ story, selectedFy = null, visible: chartsVisible = true, onSelectYear, onReady }: Props) {
   const [showAll, setShowAll] = useState(false)
   const [mode, setMode] = useState<ChartMode>('corrected')
+  const [everVisible, setEverVisible] = useState(chartsVisible)
   useEffect(() => {
     setShowAll(false)
     setMode('corrected')
+    setEverVisible(false)
   }, [story])
+  useEffect(() => {
+    if (chartsVisible) setEverVisible(true)
+  }, [chartsVisible])
   useEffect(() => {
     onReady?.()
   }, [onReady])
+  const shouldRenderCharts = chartsVisible || everVisible
 
   const isNarrow = useIsNarrow()
   const visible = chartWindow(story.years, showAll)
@@ -266,7 +272,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
           aria-label={`Bar chart of yearly revenue${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
           className="mt-4 h-[240px] w-full sm:h-[280px]"
         >
-          {chartsVisible && (
+          {shouldRenderCharts && (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={revenuePoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
                 <Customized component={<HatchDefs idPrefix="rev" />} />
@@ -310,7 +316,7 @@ export function Charts({ story, selectedFy = null, visible: chartsVisible = true
           aria-label={`Bar chart of yearly profit after tax${visible.length ? ` from FY ${visible[0].fy} to FY ${visible[visible.length - 1].fy}` : ''}. Full figures are in the table below.`}
           className="mt-4 h-[240px] w-full sm:h-[280px]"
         >
-          {chartsVisible && (
+          {shouldRenderCharts && (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={profitPoints} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
                 <Customized component={<HatchDefs idPrefix="profit" />} />

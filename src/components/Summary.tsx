@@ -166,7 +166,7 @@ export function Summary({
                       <button
                         type="button"
                         onClick={() => onInspectYear(i.fy!)}
-                        className="text-left hover:text-accent"
+                        className="min-h-[44px] py-1 text-left hover:text-accent"
                       >
                         <span>{i.message}</span>
                         <span className="no-print ml-1.5 inline-block text-xs font-medium text-accent underline">
@@ -177,7 +177,7 @@ export function Summary({
                       <button
                         type="button"
                         onClick={() => onOpenChecks(i.id)}
-                        className="text-left hover:text-accent"
+                        className="min-h-[44px] py-1 text-left hover:text-accent"
                       >
                         <span>{i.message}</span>
                         <span className="no-print ml-1.5 inline-block text-xs font-medium text-accent underline">

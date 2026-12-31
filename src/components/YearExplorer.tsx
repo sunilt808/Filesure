@@ -31,8 +31,8 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
       aria-labelledby="year-explorer-heading"
       className="no-print scroll-mt-24 rounded-2xl border-2 border-accent/40 bg-white p-4 shadow-md sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div>
+      <div className="flex items-start justify-between gap-2 border-b border-line pb-3">
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">
             Year explorer
           </p>
@@ -57,7 +57,7 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] rounded-lg border border-line bg-paper px-3.5 text-sm font-medium text-ink hover:bg-accentSoft hover:text-accent"
+          className="min-h-[44px] shrink-0 rounded-lg border border-line bg-paper px-3.5 text-sm font-medium text-ink hover:bg-accentSoft hover:text-accent"
         >
           Close
         </button>
@@ -169,7 +169,7 @@ export function YearExplorer({ story, row, onClose, onOpenIssue }: YearExplorerP
                     <button
                       type="button"
                       onClick={() => onOpenIssue(issue.id)}
-                      className="min-h-[36px] text-xs font-medium text-accent underline"
+                      className="inline-flex min-h-[44px] items-center px-1 text-xs font-medium text-accent underline"
                     >
                       View in Data checks
                     </button>

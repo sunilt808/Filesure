@@ -182,15 +182,15 @@ export default function App() {
   return (
     <div className="min-h-screen bg-paper text-ink">
       <nav aria-label="Primary" className="no-print sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <Logo className="h-9 w-9 shrink-0" />
             <div className="leading-tight">
               <span className="block text-sm font-bold tracking-tight text-ink">FileSure</span>
               <span className="block text-xs font-medium text-muted">Company Story</span>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs font-medium text-muted sm:gap-4">
+          <div className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted sm:gap-4">
             {story.hasFilings && (
               <>
                 {(
@@ -212,13 +212,13 @@ export default function App() {
                     {label}
                   </button>
                 ))}
-                <a href="#load-data" className="inline-flex min-h-[44px] items-center px-1 hover:text-accent">
+                <a href="#load-data" className="inline-flex min-h-[44px] items-center whitespace-nowrap px-1 hover:text-accent">
                   Load JSON
                 </a>
                 <button
                   type="button"
                   onClick={() => downloadJson(rawText)}
-                  className="min-h-[44px] rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent"
+                  className="min-h-[44px] whitespace-nowrap rounded-lg border border-line bg-paper px-2.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accentSoft hover:text-accent sm:px-3"
                 >
                   Download JSON
                 </button>
@@ -397,7 +397,9 @@ export default function App() {
           Revenue and profit are in ₹ lakh; loans, allotments and capital are in ₹ (with lakh/crore equivalents where shown). Nothing leaves your browser.
         </footer>
       </main>
-      <Analytics />
+      {typeof window !== 'undefined' &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1' && <Analytics />}
     </div>
   )
 }
